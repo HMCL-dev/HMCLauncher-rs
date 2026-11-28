@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
-use crate::debug::{log, verbose};
+use crate::debug::log;
 use crate::platform::process::{self, Argument};
 use crate::platform::{Arch, Platform, env_path, is_regular_file};
 use crate::win32::java::{
@@ -123,14 +123,14 @@ fn try_add_existing_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, s
         .iter()
         .any(|item| item.executable_path.as_os_str() == executable.as_os_str())
     {
-        verbose!("Ignore duplicate Java {}", executable.display());
+        log!("Ignore duplicate Java {}", executable.display());
         return;
     }
 
     let runtime = JavaRuntime::from_executable(executable, source);
     let acceptable = runtime.version.is_acceptable();
     let ignored = if acceptable { "" } else { ", Ignored" };
-    verbose!(
+    log!(
         "Found Java {}, Version {}{ignored}",
         runtime.executable_path.display(),
         runtime.version
@@ -148,7 +148,7 @@ pub(crate) fn search_java_in_dir(
     java_executable_name: &str,
     source: JavaSource,
 ) {
-    verbose!("Searching in directory: {}", basedir.display());
+    log!("Searching in directory: {}", basedir.display());
     if let Ok(entries) = fs::read_dir(basedir) {
         for entry in entries.flatten() {
             try_add_java(
@@ -164,7 +164,7 @@ pub(crate) fn search_java_in_dir(
 fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr, java_executable_name: &str) {
     for entry in env::split_paths(path) {
         if let Some(executable) = java_from_path_entry(&entry, java_executable_name) {
-            verbose!("Checking {}", executable.display());
+            log!("Checking {}", executable.display());
             try_add_java(result, executable, JavaSource::Path);
         }
     }
@@ -190,7 +190,7 @@ pub(crate) fn find_java_runtimes(
         }
         return java_runtimes;
     }
-    verbose!("HMCL_JAVA_HOME: Not Found");
+    log!("HMCL_JAVA_HOME: Not Found");
 
     let bundled_jre = workdir
         .join(platform.arch.bundled_jre_dir())
@@ -203,14 +203,14 @@ pub(crate) fn find_java_runtimes(
             JavaSource::Bundled,
         ));
     } else {
-        verbose!("Bundled JRE: Not Found");
+        log!("Bundled JRE: Not Found");
     }
 
     let java_home = env_path("JAVA_HOME");
     if let Some(java_home) = &java_home {
         log!("JAVA_HOME: {}", java_home.display());
     } else {
-        verbose!("JAVA_HOME: Not Found");
+        log!("JAVA_HOME: Not Found");
     }
 
     let first_discovered = java_runtimes.len();
@@ -225,7 +225,7 @@ pub(crate) fn find_java_runtimes(
     );
 
     if let Some(java_home) = java_home {
-        verbose!("Checking JAVA_HOME");
+        log!("Checking JAVA_HOME");
         let java = java_home.join("bin").join(java_executable_name);
         if is_regular_file(&java) {
             try_add_existing_java(&mut java_runtimes, java, JavaSource::JavaHome);
@@ -248,7 +248,7 @@ pub(crate) fn find_java_runtimes(
     }
 
     if let Some(path) = env::var_os("PATH") {
-        verbose!("Searching in PATH");
+        log!("Searching in PATH");
         search_java_in_path(&mut java_runtimes, &path, java_executable_name);
     } else {
         log!("PATH: Not Found");

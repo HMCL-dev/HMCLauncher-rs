@@ -1,10 +1,9 @@
 use core::fmt::Write;
 use std::env;
-use std::ffi::OsStr;
 use std::path::Path;
 
 use crate::HMCL_LAUNCHER_VERSION;
-use crate::debug::{is_verbose, log, set_verbose_output};
+use crate::debug::log;
 use crate::java::{JavaOptions, find_java_runtimes, launch_jvm};
 use crate::messages;
 use crate::platform::{Platform, env_path, ui};
@@ -20,11 +19,6 @@ fn offer_java_download(platform: Platform) {
 /// Execute the launcher flow and return a WinMain-style exit code.
 pub fn run() -> i32 {
     let console_attached = Console::attach_parent();
-    set_verbose_output(
-        console_attached
-            && env::var_os("HMCL_LAUNCHER_VERBOSE_OUTPUT").as_deref() != Some(OsStr::new("false")),
-    );
-
     let platform = Platform::current();
 
     let self_path = match env::current_exe() {
@@ -64,7 +58,7 @@ pub fn run() -> i32 {
     );
     if candidates.is_empty() {
         log!("No Java runtime found.");
-    } else if is_verbose() {
+    } else if console_attached {
         let mut message = format!("Finished Java lookup, found {}", candidates.len());
         for runtime in &candidates {
             let _ = write!(

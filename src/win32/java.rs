@@ -2,7 +2,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::{file_version, registry};
-use crate::debug::verbose;
+use crate::debug::log;
 use crate::java::{JavaRuntime, JavaSource, JavaVersion, search_java_in_dir, try_add_java};
 
 pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
@@ -17,7 +17,7 @@ pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
 
 pub(crate) fn search_java_in_registry(result: &mut Vec<JavaRuntime>, java_executable_name: &str) {
     for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {
-        verbose!("Searching in registry key: HKEY_LOCAL_MACHINE\\{key}");
+        log!("Searching in registry key: HKEY_LOCAL_MACHINE\\{key}");
         registry::visit_subkey_strings(key, "JavaHome", |home| {
             try_add_java(
                 result,
@@ -82,7 +82,7 @@ pub(crate) fn java_from_path_entry(entry: &Path, java_executable_name: &str) -> 
         .windows(ORACLE_JAVA.len())
         .any(|part| part == ORACLE_JAVA)
     {
-        verbose!("Ignore Oracle Java {}", executable.display());
+        log!("Ignore Oracle Java {}", executable.display());
         return None;
     }
     Some(executable)

@@ -1,3 +1,5 @@
+use crate::locale::Locale;
+
 pub(crate) struct Messages {
     pub(crate) self_path_error: &'static str,
     pub(crate) invalid_java_home: &'static str,
@@ -30,27 +32,30 @@ pub(crate) fn messages() -> &'static Messages {
     select_messages(&crate::platform::preferred_languages())
 }
 
-fn select_messages(languages: &[impl AsRef<str>]) -> &'static Messages {
-    for tag in languages {
-        let mut subtags = tag.as_ref().split('-');
-        let language = subtags.next().unwrap_or_default();
-        if language.eq_ignore_ascii_case("en") {
+fn select_messages(locales: &[impl AsRef<str>]) -> &'static Messages {
+    for locale in locales
+        .iter()
+        .filter_map(|tag| Locale::parse(tag.as_ref()))
+    {
+        if locale.language.eq_ignore_ascii_case("en") {
             return &EN;
         }
-        if !language.eq_ignore_ascii_case("zh") {
+        if !locale.language.eq_ignore_ascii_case("zh") {
             continue;
         }
-        let Some(subtag) = subtags.next() else {
-            return &ZH_HANS;
-        };
-        if subtag.eq_ignore_ascii_case("Hans") || subtag.eq_ignore_ascii_case("CN") {
-            return &ZH_HANS;
-        }
-        if ["Hant", "TW", "HK", "MO"]
-            .iter()
-            .any(|alias| subtag.eq_ignore_ascii_case(alias))
-        {
-            return &ZH_HANT;
+        match (locale.script, locale.region) {
+            (Some(script), _) if script.eq_ignore_ascii_case("Hans") => return &ZH_HANS,
+            (Some(script), _) if script.eq_ignore_ascii_case("Hant") => return &ZH_HANT,
+            (None, None) => return &ZH_HANS,
+            (None, Some(region)) if region.eq_ignore_ascii_case("CN") => return &ZH_HANS,
+            (None, Some(region))
+                if ["TW", "HK", "MO"]
+                    .iter()
+                    .any(|r| region.eq_ignore_ascii_case(r)) =>
+            {
+                return &ZH_HANT;
+            }
+            _ => continue,
         }
     }
     &EN
@@ -100,6 +105,10 @@ mod tests {
         assert_eq!(select_messages(empty).java_required, EN.java_required);
         assert_eq!(
             select_messages(&["ja-JP", "fr"]).java_required,
+            EN.java_required
+        );
+        assert_eq!(
+            select_messages(&["zh-Latn-TW", "en"]).java_required,
             EN.java_required
         );
     }

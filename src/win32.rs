@@ -27,8 +27,7 @@ use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE;
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IDOK, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
-    MessageBoxW, SW_SHOW,
+    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, SW_SHOW,
 };
 use windows_sys::core::{s, w};
 
@@ -237,21 +236,11 @@ pub(crate) fn read_file_version(path: &Path) -> Option<[u16; 4]> {
 }
 
 /// Return the selected button, or zero if the dialog could not be shown.
-fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+pub(crate) fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let Some(text) = wide_null(text.as_ref()) else {
         return 0;
     };
     unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), ptr::null(), style) }
-}
-
-/// Show an error dialog with an OK button.
-pub(crate) fn show_error(text: &str) {
-    message_box(text, MB_OK | MB_ICONERROR);
-}
-
-/// Show a warning dialog and return true only when the user selects OK.
-pub(crate) fn confirm(text: &str) -> bool {
-    message_box(text, MB_OKCANCEL | MB_ICONWARNING) == IDOK
 }
 
 /// Ask the Windows shell to open a URL in its registered handler.

@@ -14,6 +14,7 @@ mod messages;
 pub mod platform;
 /// Local time for launcher log timestamps.
 pub mod time;
+mod ui;
 #[cfg(windows)]
 mod win32;
 

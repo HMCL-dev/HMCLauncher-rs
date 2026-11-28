@@ -122,7 +122,7 @@ fn parse_windows_ui_locales(buffer: &[u16]) -> Vec<Locale> {
 }
 
 /// Read gettext language preferences followed by the active POSIX message locale.
-#[cfg(unix)]
+#[cfg(any(unix, test))]
 fn unix_ui_locales(locale: Option<&str>, languages: Option<&str>) -> Vec<Locale> {
     /// Strip the encoding and modifier from a POSIX locale such as `zh_TW.UTF-8`.
     fn base_name(name: &str) -> &str {
@@ -162,7 +162,6 @@ mod tests {
     }
 
     /// GNU preferences precede the normalized POSIX locale, except in the C locale.
-    #[cfg(unix)]
     #[test]
     fn reads_unix_ui_locales() {
         let locales = super::unix_ui_locales(Some("en_US.UTF-8"), Some("zh_TW:zh_CN"));

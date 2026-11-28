@@ -7,7 +7,7 @@ use crate::HMCL_LAUNCHER_VERSION;
 use crate::debug::{is_verbose, log, set_verbose_output, verbose};
 use crate::java::{JavaList, JavaOptions, launch_jvm, search_java_in_dir, search_java_in_path};
 use crate::messages;
-use crate::platform::{Arch, is_regular_file, ui};
+use crate::platform::{Arch, Platform, is_regular_file, ui};
 use crate::win32::console::Console;
 use crate::win32::java::{search_java_in_program_files, search_java_in_registry};
 
@@ -17,10 +17,10 @@ fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn offer_java_download(arch: Arch) {
+fn offer_java_download(platform: Platform) {
     let messages = messages::current();
     if ui::confirm(messages.download_java_prompt) {
-        ui::open_url(arch.download_link());
+        ui::open_url(platform.download_link());
     }
 }
 
@@ -37,7 +37,7 @@ pub fn run() -> i32 {
         "javaw.exe"
     };
 
-    let arch = Arch::current();
+    let platform = Platform::current();
 
     let self_path = match env::current_exe() {
         Ok(path) => path,
@@ -60,7 +60,7 @@ pub fn run() -> i32 {
     };
 
     log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
-    log!("System Architecture: {}", arch.display_name());
+    log!("System Architecture: {}", platform.arch.display_name());
     log!("Working directory: {}", options.workdir.display());
     log!("EXE File: {}", self_path.display());
     if let Some(jvm_options) = options.jvm_options.as_ref() {
@@ -87,7 +87,7 @@ pub fn run() -> i32 {
 
     let bundled_jre = options
         .workdir
-        .join(arch.bundled_jre_dir())
+        .join(platform.arch.bundled_jre_dir())
         .join("bin")
         .join(java_executable_name);
     if is_regular_file(&bundled_jre) {
@@ -107,7 +107,9 @@ pub fn run() -> i32 {
     }
 
     let mut java_runtimes = JavaList::new();
-    let managed_java_dir = Path::new(".hmcl").join("java").join(arch.hmcl_java_dir());
+    let managed_java_dir = Path::new(".hmcl")
+        .join("java")
+        .join(platform.hmcl_java_dir());
     search_java_in_dir(
         &mut java_runtimes,
         &options.workdir.join(&managed_java_dir),
@@ -143,9 +145,9 @@ pub fn run() -> i32 {
         log!("PATH: Not Found");
     }
 
-    let program_files = match arch {
-        Arch::ARM64 | Arch::X86_64 => env_path("ProgramW6432"),
+    let program_files = match platform.arch {
         Arch::X86 => env_path("ProgramFiles"),
+        Arch::X86_64 | Arch::ARM64 => env_path("ProgramW6432"),
     };
     if let Some(program_files) = program_files {
         search_java_in_program_files(&mut java_runtimes, &program_files, java_executable_name);
@@ -182,6 +184,6 @@ pub fn run() -> i32 {
         }
     }
 
-    offer_java_download(arch);
+    offer_java_download(platform);
     1
 }

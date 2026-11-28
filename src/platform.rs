@@ -3,6 +3,23 @@ pub use crate::win32::platform::is_regular_file;
 #[cfg(windows)]
 pub(crate) use crate::win32::{console::Console, platform::local_time, process, ui};
 
+/// An operating system supported by the launcher.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OS {
+    /// Microsoft Windows.
+    Windows,
+}
+
+impl OS {
+    /// Return the operating system targeted by this build.
+    pub const fn current() -> Self {
+        #[cfg(windows)]
+        {
+            Self::Windows
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arch {
     X86,
@@ -11,40 +28,64 @@ pub enum Arch {
 }
 
 impl Arch {
+    /// Return the native processor architecture of the host system.
+    pub fn current() -> Self {
+        #[cfg(windows)]
+        {
+            crate::win32::platform::detect_native_arch()
+        }
+    }
+
     pub fn bundled_jre_dir(self) -> &'static str {
         match self {
-            Self::ARM64 => "jre-arm64",
-            Self::X86_64 => "jre-x64",
             Self::X86 => "jre-x86",
+            Self::X86_64 => "jre-x64",
+            Self::ARM64 => "jre-arm64",
         }
     }
 
     pub fn display_name(self) -> &'static str {
         match self {
-            Self::ARM64 => "arm64",
-            Self::X86_64 => "x86-64",
             Self::X86 => "x86",
+            Self::X86_64 => "x86-64",
+            Self::ARM64 => "arm64",
         }
     }
 }
 
-#[cfg(windows)]
-impl Arch {
-    /// Return the HMCL-managed runtime directory name for this architecture.
-    pub fn hmcl_java_dir(self) -> &'static str {
-        match self {
-            Self::ARM64 => "windows-arm64",
-            Self::X86_64 => "windows-x86_64",
-            Self::X86 => "windows-x86",
+/// An operating system and its native processor architecture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Platform {
+    /// The operating system on which the launcher runs.
+    pub os: OS,
+    /// The system architecture used to select a Java runtime.
+    pub arch: Arch,
+}
+
+impl Platform {
+    /// Detect the host platform, including when the launcher runs under emulation.
+    pub fn current() -> Self {
+        Self {
+            os: OS::current(),
+            arch: Arch::current(),
         }
     }
 
-    /// Return the HMCL download page for this architecture.
-    pub fn download_link(self) -> &'static str {
-        match self {
-            Self::ARM64 => "https://docs.hmcl.net/downloads/windows/arm64.html",
-            Self::X86_64 => "https://docs.hmcl.net/downloads/windows/x86_64.html",
-            Self::X86 => "https://docs.hmcl.net/downloads/windows/x86.html",
+    /// Return the HMCL-managed runtime directory name for this platform.
+    pub const fn hmcl_java_dir(self) -> &'static str {
+        match (self.os, self.arch) {
+            (OS::Windows, Arch::X86) => "windows-x86",
+            (OS::Windows, Arch::X86_64) => "windows-x86_64",
+            (OS::Windows, Arch::ARM64) => "windows-arm64",
+        }
+    }
+
+    /// Return the HMCL download page for this platform.
+    pub const fn download_link(self) -> &'static str {
+        match (self.os, self.arch) {
+            (OS::Windows, Arch::X86) => "https://docs.hmcl.net/downloads/windows/x86.html",
+            (OS::Windows, Arch::X86_64) => "https://docs.hmcl.net/downloads/windows/x86_64.html",
+            (OS::Windows, Arch::ARM64) => "https://docs.hmcl.net/downloads/windows/arm64.html",
         }
     }
 }

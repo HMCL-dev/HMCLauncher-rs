@@ -24,42 +24,6 @@ pub struct JavaVersion {
 }
 
 impl JavaVersion {
-    #[cfg(test)]
-    /// Parse a UTF-16 Java version string for unit tests.
-    pub fn from_utf16(value: &[u16]) -> Self {
-        let mut parts = [0u16; 4];
-        let mut index = 0usize;
-
-        for unit in value.iter().copied() {
-            if index >= parts.len() {
-                break;
-            }
-
-            match unit {
-                46 | 95 => {
-                    if index == 0 && parts[0] == 1 {
-                        parts[0] = 0;
-                    } else {
-                        index += 1;
-                    }
-                }
-                48..=57 => {
-                    parts[index] = parts[index]
-                        .saturating_mul(10)
-                        .saturating_add((unit - 48) as u16);
-                }
-                _ => {}
-            }
-        }
-
-        Self {
-            major: parts[0],
-            minor: parts[1],
-            build: parts[2],
-            revision: parts[3],
-        }
-    }
-
     /// Check whether the discovered runtime meets HMCL's minimum Java level.
     pub fn is_acceptable(self) -> bool {
         self.major >= HMCL_EXPECTED_JAVA_MAJOR_VERSION
@@ -147,31 +111,5 @@ impl JavaList {
     pub fn sort_by_version(&mut self) {
         self.runtimes
             .sort_by(|left, right| left.version.cmp(&right.version));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::JavaVersion;
-
-    #[test]
-    /// Parse a modern feature-release Java version string.
-    fn parse_java_version() {
-        let version =
-            JavaVersion::from_utf16(&"17.0.15_9".encode_utf16().collect::<std::vec::Vec<_>>());
-        assert_eq!(version.major, 17);
-        assert_eq!(version.minor, 0);
-        assert_eq!(version.build, 15);
-        assert_eq!(version.revision, 9);
-    }
-
-    #[test]
-    /// Normalize a legacy `1.x` Java version to its effective major release.
-    fn parse_legacy_java_version() {
-        let version =
-            JavaVersion::from_utf16(&"1.8.0_321".encode_utf16().collect::<std::vec::Vec<_>>());
-        assert_eq!(version.major, 8);
-        assert_eq!(version.minor, 0);
-        assert_eq!(version.build, 321);
     }
 }

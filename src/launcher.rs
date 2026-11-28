@@ -80,6 +80,12 @@ pub fn run() -> i32 {
         log!("{message}");
     }
 
+    candidates.retain(|runtime| {
+        matches!(
+            runtime.source,
+            JavaSource::HmclJavaHome | JavaSource::Bundled
+        ) || runtime.version.is_acceptable()
+    });
     // Try the bundled JVM first, then newer versions, keeping discovery order for ties.
     candidates
         .sort_by_key(|runtime| Reverse((runtime.source == JavaSource::Bundled, runtime.version)));

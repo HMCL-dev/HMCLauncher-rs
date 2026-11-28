@@ -20,7 +20,7 @@ pub mod time;
 #[cfg(windows)]
 mod win32;
 
-/// The minimum Java major version accepted during runtime discovery.
+/// Minimum Java major version for launching with an installation outside the bundle or `HMCL_JAVA_HOME`.
 pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 =
     match u16::from_str_radix(env!("HMCL_EXPECTED_JAVA_MAJOR_VERSION"), 10) {
         Ok(version) if version > 0 => version,

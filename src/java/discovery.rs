@@ -7,8 +7,7 @@ use crate::platform::{Arch, env_path, is_regular_file};
 use crate::win32::visit_subkey_strings;
 
 /// Collect Java candidates in discovery order. A nonempty `HMCL_JAVA_HOME` is exclusive.
-/// Otherwise the bundled runtime comes first. Only additional installations must
-/// meet the minimum version.
+/// Include older runtimes and executables with unknown versions.
 pub(crate) fn find_java_runtimes(
     workdir: &Path,
     arch: Arch,
@@ -17,10 +16,11 @@ pub(crate) fn find_java_runtimes(
 ) -> Vec<JavaRuntime> {
     let mut java_runtimes = Vec::new();
     if let Some(hmcl_java_home) = hmcl_java_home {
-        let java = hmcl_java_home.join("bin").join(java_executable_name);
-        if is_regular_file(&java) {
-            java_runtimes.push(JavaRuntime::from_executable(java, JavaSource::HmclJavaHome));
-        }
+        try_add_java(
+            &mut java_runtimes,
+            hmcl_java_home.join("bin").join(java_executable_name),
+            JavaSource::HmclJavaHome,
+        );
         return java_runtimes;
     }
 
@@ -28,12 +28,7 @@ pub(crate) fn find_java_runtimes(
         .join(arch.bundled_jre_dir())
         .join("bin")
         .join(java_executable_name);
-    if is_regular_file(&bundled_jre) {
-        java_runtimes.push(JavaRuntime::from_executable(
-            bundled_jre,
-            JavaSource::Bundled,
-        ));
-    }
+    try_add_java(&mut java_runtimes, bundled_jre, JavaSource::Bundled);
 
     let managed_java_dir = arch
         .hmcl_java_dir()
@@ -75,7 +70,7 @@ pub(crate) fn find_java_runtimes(
     java_runtimes
 }
 
-/// Add a regular file with an acceptable version unless its exact path is already listed.
+/// Add a regular file unless its exact path is already listed.
 fn try_add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
     if !is_regular_file(&executable)
         || runtimes
@@ -85,10 +80,7 @@ fn try_add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: Ja
         return;
     }
 
-    let runtime = JavaRuntime::from_executable(executable, source);
-    if runtime.version.is_acceptable() {
-        runtimes.push(runtime);
-    }
+    runtimes.push(JavaRuntime::from_executable(executable, source));
 }
 
 /// Search one directory for subdirectories that look like Java homes.

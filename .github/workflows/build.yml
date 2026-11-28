@@ -136,20 +136,9 @@ jobs:
           codesign --force --sign - "$launcher"
           lipo "$launcher" -verify_arch x86_64 arm64
           codesign --verify --strict --all-architectures "$launcher"
-      - name: Package HMCL for macOS
-        run: |
-          cp "dist/HMCLauncher-$SHORT_SHA-macos-universal" "$RUNNER_TEMP/HMCL"
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/HMCL.jar" \
-            "https://github.com/HMCL-dev/HMCL/releases/download/v$HMCL_VERSION/HMCL-$HMCL_VERSION.jar"
-          zip -j "dist/HMCL-$HMCL_VERSION.$SHORT_SHA-macos-universal.zip" "$RUNNER_TEMP/HMCL" "$RUNNER_TEMP/HMCL.jar"
       - uses: actions/upload-artifact@v7
         with:
           path: dist/HMCLauncher-${{ env.SHORT_SHA }}-macos-universal
-          archive: false
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          path: dist/HMCL-${{ env.HMCL_VERSION }}.${{ env.SHORT_SHA }}-macos-universal.zip
           archive: false
           if-no-files-found: error
 
@@ -180,5 +169,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv "dist/HMCLauncher-${GITHUB_SHA:0:7}.exe" dist/HMCLauncher.exe
-          gh release create "$GITHUB_REF_NAME" dist/HMCLauncher.exe dist/*-linux-* dist/*-macos-universal* \
+          gh release create "$GITHUB_REF_NAME" dist/HMCLauncher.exe dist/*-linux-* "dist/HMCLauncher-${GITHUB_SHA:0:7}-macos-universal" \
             --repo "$GITHUB_REPOSITORY" --verify-tag

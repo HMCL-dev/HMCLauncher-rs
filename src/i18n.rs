@@ -19,6 +19,13 @@ pub(crate) const ZH_HANS: Messages = Messages {
     download_java_prompt: "点击“确定”开始下载 Java。\n请在安装 Java 完成后重新启动 HMCL。",
 };
 
+pub(crate) const ZH_HANT: Messages = Messages {
+    self_path_error: "無法取得啟動器的路徑。",
+    invalid_java_home: "HMCL_JAVA_HOME 指定的 Java 路徑無效。請將此環境變數設為有效的 Java 安裝路徑，或移除此變數。",
+    java_required: "HMCL 需要 Java 17 或更新版本才能執行。",
+    download_java_prompt: "按一下「確定」即可開始下載 Java。\n安裝完成後，請重新啟動 HMCL。",
+};
+
 pub(crate) fn messages() -> &'static Messages {
     select_messages(&crate::platform::preferred_languages())
 }
@@ -30,12 +37,20 @@ fn select_messages(languages: &[impl AsRef<str>]) -> &'static Messages {
         if language.eq_ignore_ascii_case("en") {
             return &EN;
         }
-        if language.eq_ignore_ascii_case("zh")
-            && subtags.next().is_none_or(|subtag| {
-                subtag.eq_ignore_ascii_case("Hans") || subtag.eq_ignore_ascii_case("CN")
-            })
-        {
+        if !language.eq_ignore_ascii_case("zh") {
+            continue;
+        }
+        let Some(subtag) = subtags.next() else {
             return &ZH_HANS;
+        };
+        if subtag.eq_ignore_ascii_case("Hans") || subtag.eq_ignore_ascii_case("CN") {
+            return &ZH_HANS;
+        }
+        if ["Hant", "TW", "HK", "MO"]
+            .iter()
+            .any(|alias| subtag.eq_ignore_ascii_case(alias))
+        {
+            return &ZH_HANT;
         }
     }
     &EN
@@ -70,11 +85,21 @@ mod tests {
     }
 
     #[test]
+    fn selects_traditional_chinese_by_script_or_region() {
+        for tag in ["zh-Hant", "ZH-hAnT-CN", "zh-TW", "zh-HK", "zh-MO"] {
+            assert_eq!(
+                select_messages(&["fr", tag, "en"]).java_required,
+                ZH_HANT.java_required
+            );
+        }
+    }
+
+    #[test]
     fn falls_back_to_english() {
         let empty: &[&str] = &[];
         assert_eq!(select_messages(empty).java_required, EN.java_required);
         assert_eq!(
-            select_messages(&["zh-Hant-CN", "zh-TW", "fr"]).java_required,
+            select_messages(&["ja-JP", "fr"]).java_required,
             EN.java_required
         );
     }

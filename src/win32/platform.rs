@@ -18,8 +18,8 @@ use windows_sys::Win32::System::SystemInformation::{
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::core::{PCWSTR, s, w};
 
-use crate::wide::WideString;
-use crate::wide_path::WidePathBuf;
+use super::wide::WideString;
+use super::wide_path::WidePathBuf;
 
 /// Hold the launcher's working directory and the file name passed to
 /// `java -jar`.

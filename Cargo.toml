@@ -3,7 +3,7 @@ name = "HMCLauncher"
 version = "2026.1.0+0"
 edition = "2024"
 
-[dependencies]
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59.0", features = [
     "Win32_Foundation",
     "Win32_Globalization",

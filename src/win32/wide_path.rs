@@ -1,6 +1,6 @@
 use windows_sys::core::PCWSTR;
 
-use crate::wide::WideString;
+use super::wide::WideString;
 
 /// Owned UTF-16 storage for filesystem paths.
 pub struct WidePathBuf {
@@ -89,7 +89,7 @@ impl WidePathBuf {
 #[cfg(test)]
 mod tests {
     use super::WidePathBuf;
-    use crate::wide::wide_contains;
+    use crate::win32::wide::wide_contains;
 
     /// Find a path fragment inside a UTF-16 path string.
     #[test]

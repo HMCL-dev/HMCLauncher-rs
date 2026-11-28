@@ -1,20 +1,16 @@
 use core::fmt::Write;
-use core::ptr;
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IDOK, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MessageBoxW, SW_SHOW,
-};
 use windows_sys::core::w;
 
 use crate::HMCL_LAUNCHER_VERSION;
-use crate::debug::{attach_console, log_fmt, log_verbose_fmt, set_verbose_output};
-use crate::i18n::current as current_i18n;
-use crate::java::{
-    JavaList, JavaOptions, launch_jvm, search_java_in_dir, search_java_in_path,
-    search_java_in_program_files, search_java_in_registry,
+use crate::java::{JavaList, JavaOptions};
+use crate::win32::debug::{self, attach_console, log_fmt, log_verbose_fmt, set_verbose_output};
+use crate::win32::java::{
+    launch_jvm, search_java_in_dir, search_java_in_path, search_java_in_program_files,
+    search_java_in_registry,
 };
-use crate::platform::{Arch, get_env_path, get_env_var, get_self_path, is_regular_file};
-use crate::wide::{WideDisplay, WideString};
+use crate::win32::platform::{Arch, get_env_path, get_env_var, get_self_path, is_regular_file};
+use crate::win32::ui::{offer_java_download, show_invalid_java_home, show_self_path_error};
+use crate::win32::wide::{WideDisplay, WideString};
 
 /// Execute the launcher flow and return a WinMain-style exit code.
 pub fn run() -> i32 {
@@ -31,18 +27,10 @@ pub fn run() -> i32 {
     };
 
     let arch = Arch::current();
-    let i18n = current_i18n();
 
     let Some(self_path) = get_self_path() else {
         log_fmt(format_args!("Failed to get self path"));
-        unsafe {
-            MessageBoxW(
-                ptr::null_mut(),
-                i18n.error_self_path,
-                ptr::null(),
-                MB_OK | MB_ICONERROR,
-            );
-        }
+        show_self_path_error();
         return 1;
     };
 
@@ -104,14 +92,7 @@ pub fn run() -> i32 {
                 ));
             }
 
-            unsafe {
-                MessageBoxW(
-                    ptr::null_mut(),
-                    i18n.error_invalid_hmcl_java_home,
-                    ptr::null(),
-                    MB_OK | MB_ICONERROR,
-                );
-            }
+            show_invalid_java_home();
             return 1;
         } else {
             log_verbose_fmt(format_args!("HMCL_JAVA_HOME: Not Found"));
@@ -125,7 +106,7 @@ pub fn run() -> i32 {
             && bundled_jre.push_path_component_str("bin")
             && bundled_jre.push_path_component_str(java_executable_name)
         {
-            if crate::platform::is_regular_file(&bundled_jre) {
+            if is_regular_file(&bundled_jre) {
                 log_fmt(format_args!(
                     "Bundled JRE: {}",
                     WideDisplay(bundled_jre.as_slice())
@@ -222,16 +203,7 @@ pub fn run() -> i32 {
         log_fmt(format_args!("Failed to obtain the path to Program Files"));
     }
 
-    search_java_in_registry(
-        &mut java_runtimes,
-        w!("SOFTWARE\\JavaSoft\\JDK"),
-        java_executable_name,
-    );
-    search_java_in_registry(
-        &mut java_runtimes,
-        w!("SOFTWARE\\JavaSoft\\JRE"),
-        java_executable_name,
-    );
+    search_java_in_registry(&mut java_runtimes, java_executable_name);
 
     if java_runtimes.runtimes.is_empty() {
         log_fmt(format_args!("No Java runtime found."));
@@ -240,7 +212,7 @@ pub fn run() -> i32 {
 
         // Emit the full runtime list only in verbose mode because it can be
         // fairly noisy on machines with several JDKs installed.
-        if crate::debug::verbose_output() {
+        if debug::verbose_output() {
             let mut message = WideString::new();
             if message.push_str("Found Java runtimes:") {
                 for item in java_runtimes.runtimes.iter() {
@@ -251,7 +223,7 @@ pub fn run() -> i32 {
                         item.version
                     );
                 }
-                crate::debug::log_wide(message.as_slice());
+                debug::log_wide(message.as_slice());
             }
         }
 
@@ -266,25 +238,6 @@ pub fn run() -> i32 {
         }
     }
 
-    unsafe {
-        // Keep the original UX: offer to open the architecture-specific Java
-        // download page only after every discovery path has failed.
-        if MessageBoxW(
-            ptr::null_mut(),
-            i18n.error_java_not_found,
-            ptr::null(),
-            MB_ICONWARNING | MB_OKCANCEL,
-        ) == IDOK
-        {
-            ShellExecuteW(
-                ptr::null_mut(),
-                ptr::null(),
-                arch.download_link(),
-                ptr::null(),
-                ptr::null(),
-                SW_SHOW,
-            );
-        }
-    }
+    offer_java_download(arch);
     1
 }

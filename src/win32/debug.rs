@@ -7,7 +7,7 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
-use crate::wide::{WideDisplay, WideString};
+use super::wide::{WideDisplay, WideString};
 
 /// Cache whether verbose diagnostic output should be emitted.
 static mut VERBOSE_OUTPUT: bool = false;

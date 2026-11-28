@@ -39,9 +39,16 @@ pub fn run() -> i32 {
 
     let arch = Arch::current();
 
-    let self_path = env::current_exe().unwrap_or_default();
+    let self_path = match env::current_exe() {
+        Ok(path) => path,
+        Err(error) => {
+            log!("Failed to get the executable path: {error}");
+            ui::show_error(messages::current().self_path_error);
+            return 1;
+        }
+    };
     let (Some(workdir), Some(file_name)) = (self_path.parent(), self_path.file_name()) else {
-        log!("Failed to get self path");
+        log!("Invalid executable path: {}", self_path.display());
         ui::show_error(messages::current().self_path_error);
         return 1;
     };

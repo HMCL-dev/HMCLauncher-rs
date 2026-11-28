@@ -1,17 +1,17 @@
 use core::fmt::{self, Display, Formatter};
+use std::ffi::OsString;
+use std::path::PathBuf;
 
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
 use crate::win32::debug::log_verbose_fmt;
 use crate::win32::java::read_java_version;
 use crate::win32::platform::is_regular_file;
-use crate::win32::wide::{WideDisplay, WideString};
-use crate::win32::wide_path::WidePathBuf;
 
 /// Collect the filesystem and JVM options needed to launch HMCL.
 pub struct JavaOptions {
-    pub workdir: WidePathBuf,
-    pub jar_path: WidePathBuf,
-    pub jvm_options: Option<WideString>,
+    pub workdir: PathBuf,
+    pub jar_path: PathBuf,
+    pub jvm_options: Option<OsString>,
 }
 
 /// Represent a four-part Java executable version extracted from PE metadata.
@@ -84,7 +84,7 @@ impl Display for JavaVersion {
 /// Pair a Java executable path with the version discovered from its metadata.
 pub struct JavaRuntime {
     pub version: JavaVersion,
-    pub executable_path: WidePathBuf,
+    pub executable_path: PathBuf,
 }
 
 /// Own the set of discovered Java runtimes before launch selection.
@@ -101,7 +101,7 @@ impl JavaList {
     }
 
     /// Add one candidate runtime when it exists, is unique, and is new enough.
-    pub fn try_add(&mut self, java_executable: WidePathBuf) -> bool {
+    pub fn try_add(&mut self, java_executable: PathBuf) -> bool {
         if !is_regular_file(&java_executable) {
             return false;
         }
@@ -109,11 +109,11 @@ impl JavaList {
         if self
             .runtimes
             .iter()
-            .any(|item| item.executable_path.as_slice() == java_executable.as_slice())
+            .any(|item| item.executable_path.as_os_str() == java_executable.as_os_str())
         {
             log_verbose_fmt(format_args!(
                 "Ignore duplicate Java {}",
-                WideDisplay(java_executable.as_slice())
+                java_executable.display()
             ));
             return false;
         }
@@ -126,7 +126,7 @@ impl JavaList {
         };
         log_verbose_fmt(format_args!(
             "Found Java {}, Version {}{}",
-            WideDisplay(java_executable.as_slice()),
+            java_executable.display(),
             version,
             ignored
         ));

@@ -1,8 +1,19 @@
 use core::char::{REPLACEMENT_CHARACTER, decode_utf16};
 use core::fmt::{self, Display, Formatter, Write};
 use core::ptr::{self, NonNull};
-use core::slice;
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
 use windows_sys::core::{PCWSTR, w};
+
+/// Encode an OS string for a Win32 API that takes a NUL-terminated argument.
+pub(super) fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
+    let mut units: Vec<u16> = value.encode_wide().collect();
+    if units.contains(&0) {
+        return None;
+    }
+    units.push(0);
+    Some(units)
+}
 
 /// Owned UTF-16 storage that always keeps one trailing NUL for Win32 APIs.
 pub struct WideString {
@@ -210,87 +221,20 @@ impl Display for WideDisplay<'_> {
     }
 }
 
-/// Count code units in a NUL-terminated UTF-16 string.
-pub fn wide_strlen(mut value: PCWSTR) -> usize {
-    if value.is_null() {
-        return 0;
-    }
-
-    let mut len = 0usize;
-    unsafe {
-        while *value != 0 {
-            len += 1;
-            value = value.add(1);
-        }
-    }
-    len
-}
-
-/// Borrow a Win32-owned NUL-terminated UTF-16 string as a Rust slice.
-pub unsafe fn wide_slice_from_ptr<'a>(value: PCWSTR) -> &'a [u16] {
-    let len = wide_strlen(value);
-    if len == 0 {
-        &[]
-    } else {
-        // Callers only use this for NUL-terminated buffers owned by Win32.
-        unsafe { slice::from_raw_parts(value, len) }
-    }
-}
-
-/// Search for one UTF-16 slice inside another.
-pub fn wide_contains(haystack: &[u16], needle: &[u16]) -> bool {
-    if needle.is_empty() {
-        return true;
-    }
-    if needle.len() > haystack.len() {
-        return false;
-    }
-
-    haystack
-        .windows(needle.len())
-        .any(|window| window == needle)
-}
-
-/// Trim leading and trailing Unicode whitespace from a UTF-16 slice.
-pub fn trim_wide_whitespace(value: &[u16]) -> &[u16] {
-    let mut start = 0usize;
-    let mut end = value.len();
-
-    while start < end && wide_is_whitespace(value[start]) {
-        start += 1;
-    }
-
-    while end > start && wide_is_whitespace(value[end - 1]) {
-        end -= 1;
-    }
-
-    &value[start..end]
-}
-
-/// Match the pseudo-directory names that must be skipped during enumeration.
-pub fn is_dot_or_dot_dot(value: &[u16]) -> bool {
-    value == [b'.' as u16] || value == [b'.' as u16, b'.' as u16]
-}
-
-/// Treat a UTF-16 code unit as whitespace when it maps to a scalar value.
-fn wide_is_whitespace(value: u16) -> bool {
-    core::char::from_u32(value as u32)
-        .map(|ch| ch.is_whitespace())
-        .unwrap_or(false)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{WideString, trim_wide_whitespace};
+    use super::wide_null;
+    use std::ffi::{OsStr, OsString};
+    use std::os::windows::ffi::OsStringExt;
 
     #[test]
-    /// Trim surrounding whitespace while keeping the inner contents unchanged.
-    fn trim_spaces() {
-        let value = WideString::from_str("  hello\t").unwrap();
-        let trimmed = trim_wide_whitespace(value.as_slice());
-        assert_eq!(
-            trimmed,
-            "hello".encode_utf16().collect::<std::vec::Vec<_>>()
-        );
+    fn preserves_unpaired_surrogates_and_appends_terminator() {
+        let value = OsString::from_wide(&[0xD800]);
+        assert_eq!(wide_null(&value).unwrap(), [0xD800, 0]);
+    }
+
+    #[test]
+    fn rejects_embedded_nul() {
+        assert!(wide_null(OsStr::new("a\0b")).is_none());
     }
 }

@@ -1,9 +1,13 @@
 use core::mem::{size_of, zeroed};
 use core::ptr;
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME, INVALID_HANDLE_VALUE};
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME};
 use windows_sys::Win32::Storage::FileSystem::{
-    FindClose, FindFirstFileW, FindNextFileW, GetFileVersionInfoSizeW, GetFileVersionInfoW,
-    VS_FIXEDFILEINFO, VerQueryValueW, WIN32_FIND_DATAW,
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
 };
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_VALUE_TYPE, RRF_RT_REG_SZ,
@@ -12,28 +16,24 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, NORMAL_PRIORITY_CLASS, PROCESS_INFORMATION, STARTUPINFOW,
 };
-use windows_sys::core::{PCWSTR, w};
+use windows_sys::core::w;
 
 use super::debug::{log_fmt, log_verbose_fmt};
-use super::wide::{
-    WideDisplay, WideString, is_dot_or_dot_dot, trim_wide_whitespace, wide_contains,
-    wide_slice_from_ptr,
-};
-use super::wide_path::WidePathBuf;
+use super::wide::wide_null;
 use crate::java::{JavaList, JavaOptions, JavaVersion};
 
 /// Read the PE version resource from a Java executable.
-pub(crate) fn read_java_version(path: &WidePathBuf) -> JavaVersion {
-    // Match the C++ launcher and read the executable's version resource
-    // instead of spawning `java -version`.
-    let size = unsafe { GetFileVersionInfoSizeW(path.as_pcwstr(), ptr::null_mut()) };
+pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
+    let Some(path) = wide_null(path.as_os_str()) else {
+        return JavaVersion::default();
+    };
+    let size = unsafe { GetFileVersionInfoSizeW(path.as_ptr(), ptr::null_mut()) };
     if size == 0 {
         return JavaVersion::default();
     }
 
     let mut data = vec![0u8; size as usize];
-    let result =
-        unsafe { GetFileVersionInfoW(path.as_pcwstr(), 0, size, data.as_mut_ptr().cast()) };
+    let result = unsafe { GetFileVersionInfoW(path.as_ptr(), 0, size, data.as_mut_ptr().cast()) };
     if result == 0 {
         return JavaVersion::default();
     }
@@ -58,36 +58,26 @@ pub(crate) fn read_java_version(path: &WidePathBuf) -> JavaVersion {
 }
 
 /// Launch HMCL with a specific Java executable.
-pub(crate) fn launch_jvm(java_executable_path: &WidePathBuf, options: &JavaOptions) -> bool {
-    let mut command = WideString::new();
-    if !command.push_char('"')
-        || !command.push_slice(java_executable_path.as_slice())
-        || !command.push_char('"')
-    {
-        return false;
-    }
+pub(crate) fn launch_jvm(java_executable_path: &Path, options: &JavaOptions) -> bool {
+    const DEFAULT_JVM_OPTIONS: &str = "-Xmx1G -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=15";
+    let jvm_options = options
+        .jvm_options
+        .as_deref()
+        .unwrap_or(OsStr::new(DEFAULT_JVM_OPTIONS));
+    let mut command = OsString::from("\"");
+    command.push(java_executable_path);
+    command.push("\" ");
+    command.push(jvm_options);
+    command.push(" -jar \"");
+    command.push(&options.jar_path);
+    command.push("\"");
 
-    match options.jvm_options.as_ref() {
-        Some(jvm_options) => {
-            if !command.push_char(' ') || !command.push_slice(jvm_options.as_slice()) {
-                return false;
-            }
-        }
-        None => {
-            if !command.push_str(" -Xmx1G -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=15") {
-                return false;
-            }
-        }
-    }
-
-    // Preserve the upstream behavior exactly, including using the current exe
-    // file name as the `-jar` target.
-    if !command.push_str(" -jar \"")
-        || !command.push_slice(options.jar_path.as_slice())
-        || !command.push_char('"')
-    {
+    let Some(mut command) = wide_null(&command) else {
         return false;
-    }
+    };
+    let Some(workdir) = wide_null(options.workdir.as_os_str()) else {
+        return false;
+    };
 
     let mut startup_info: STARTUPINFOW = unsafe { zeroed() };
     startup_info.cb = size_of::<STARTUPINFOW>() as u32;
@@ -104,7 +94,7 @@ pub(crate) fn launch_jvm(java_executable_path: &WidePathBuf, options: &JavaOptio
             0,
             NORMAL_PRIORITY_CLASS,
             ptr::null(),
-            options.workdir.as_pcwstr(),
+            workdir.as_ptr(),
             &startup_info,
             &mut process_info,
         )
@@ -113,7 +103,7 @@ pub(crate) fn launch_jvm(java_executable_path: &WidePathBuf, options: &JavaOptio
     if result != 0 {
         log_fmt(format_args!(
             "Successfully launched HMCL with {}",
-            WideDisplay(java_executable_path.as_slice())
+            java_executable_path.display()
         ));
         unsafe {
             CloseHandle(process_info.hProcess);
@@ -123,7 +113,7 @@ pub(crate) fn launch_jvm(java_executable_path: &WidePathBuf, options: &JavaOptio
     } else {
         log_fmt(format_args!(
             "Failed to launch HMCL with {}",
-            WideDisplay(java_executable_path.as_slice())
+            java_executable_path.display()
         ));
         false
     }
@@ -132,69 +122,40 @@ pub(crate) fn launch_jvm(java_executable_path: &WidePathBuf, options: &JavaOptio
 /// Search one directory for subdirectories that look like Java homes.
 pub(crate) fn search_java_in_dir(
     result: &mut JavaList,
-    basedir: &WidePathBuf,
+    basedir: &Path,
     java_executable_name: &str,
 ) {
     log_verbose_fmt(format_args!(
         "Searching in directory: {}",
-        WideDisplay(basedir.as_slice())
+        basedir.display()
     ));
-
-    let Some(mut pattern) = basedir.try_clone() else {
-        return;
-    };
-    if !pattern.push_path_component_str("*") {
-        return;
-    }
-
-    let mut data: WIN32_FIND_DATAW = unsafe { zeroed() };
-    let handle = unsafe { FindFirstFileW(pattern.as_pcwstr(), &mut data) };
-    if handle == INVALID_HANDLE_VALUE {
-        return;
-    }
-
-    loop {
-        // Treat each child as a potential Java home and append `bin\java*.exe`.
-        let name = unsafe { wide_slice_from_ptr(data.cFileName.as_ptr()) };
-        if !is_dot_or_dot_dot(name) {
-            if let Some(mut candidate) = basedir.try_clone() {
-                if candidate.push_path_component(name)
-                    && candidate.push_path_component_str("bin")
-                    && candidate.push_path_component_str(java_executable_name)
-                {
-                    let _ = result.try_add(candidate);
-                }
-            }
+    if let Ok(entries) = fs::read_dir(basedir) {
+        for entry in entries.flatten() {
+            result.try_add(entry.path().join("bin").join(java_executable_name));
         }
-
-        if unsafe { FindNextFileW(handle, &mut data) } == 0 {
-            break;
-        }
-    }
-
-    unsafe {
-        FindClose(handle);
     }
 }
 
 pub(crate) fn search_java_in_registry(result: &mut JavaList, java_executable_name: &str) {
-    for key in [w!("SOFTWARE\\JavaSoft\\JDK"), w!("SOFTWARE\\JavaSoft\\JRE")] {
+    for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {
         search_java_in_registry_key(result, key, java_executable_name);
     }
 }
 
 /// Enumerate Java installations registered under a specific JavaSoft key.
-fn search_java_in_registry_key(result: &mut JavaList, sub_key: PCWSTR, java_executable_name: &str) {
+fn search_java_in_registry_key(result: &mut JavaList, sub_key: &str, java_executable_name: &str) {
     log_verbose_fmt(format_args!(
-        "Searching in registry key: HKEY_LOCAL_MACHINE\\{}",
-        WideDisplay(unsafe { wide_slice_from_ptr(sub_key) })
+        "Searching in registry key: HKEY_LOCAL_MACHINE\\{sub_key}"
     ));
+    let Some(sub_key) = wide_null(OsStr::new(sub_key)) else {
+        return;
+    };
 
     let mut key: HKEY = ptr::null_mut();
     if unsafe {
         RegOpenKeyExW(
             HKEY_LOCAL_MACHINE,
-            sub_key,
+            sub_key.as_ptr(),
             0,
             KEY_WOW64_64KEY | KEY_READ,
             &mut key,
@@ -275,13 +236,8 @@ fn search_java_in_registry_key(result: &mut JavaList, sub_key: PCWSTR, java_exec
             units -= 1;
         }
 
-        if let Some(mut executable) = WidePathBuf::from_utf16(&java_home[..units]) {
-            if executable.push_path_component_str("bin")
-                && executable.push_path_component_str(java_executable_name)
-            {
-                let _ = result.try_add(executable);
-            }
-        }
+        let home = PathBuf::from(OsString::from_wide(&java_home[..units]));
+        result.try_add(home.join("bin").join(java_executable_name));
     }
 
     unsafe {
@@ -292,7 +248,7 @@ fn search_java_in_registry_key(result: &mut JavaList, sub_key: PCWSTR, java_exec
 /// Probe the common vendor directories under Program Files.
 pub(crate) fn search_java_in_program_files(
     result: &mut JavaList,
-    program_files: &WidePathBuf,
+    program_files: &Path,
     java_executable_name: &str,
 ) {
     // Search the same vendor folders as the upstream launcher.
@@ -307,49 +263,58 @@ pub(crate) fn search_java_in_program_files(
     ];
 
     for vendor in VENDORS {
-        let Some(mut directory) = program_files.try_clone() else {
-            return;
-        };
-        if directory.push_path_component_str(vendor) {
-            search_java_in_dir(result, &directory, java_executable_name);
-        }
+        search_java_in_dir(result, &program_files.join(vendor), java_executable_name);
     }
+}
+
+fn trim_path_entry(entry: &OsStr) -> &Path {
+    let text = entry.to_string_lossy();
+    let rest = text.trim_start();
+    let leading = text.len() - rest.len();
+    let trailing = rest.len() - rest.trim_end().len();
+    let bytes = entry.as_encoded_bytes();
+    // Whitespace is valid UTF-8. Both boundaries lie in the original encoding,
+    // even when the intervening path contains unpaired surrogates.
+    let trimmed =
+        unsafe { OsStr::from_encoded_bytes_unchecked(&bytes[leading..bytes.len() - trailing]) };
+    Path::new(trimmed)
 }
 
 /// Parse `%PATH%` and test each directory for a directly accessible Java
 /// executable.
-pub(crate) fn search_java_in_path(result: &mut JavaList, path: &[u16], java_executable_name: &str) {
-    let oracle_java = unsafe { wide_slice_from_ptr(w!("\\Common Files\\Oracle\\Java\\")) };
-    let mut start = 0usize;
-
-    while start < path.len() {
-        let mut end = start;
-        while end < path.len() && path[end] != b';' as u16 {
-            end += 1;
+pub(crate) fn search_java_in_path(result: &mut JavaList, path: &OsStr, java_executable_name: &str) {
+    const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
+    for entry in env::split_paths(path) {
+        let directory = trim_path_entry(entry.as_os_str());
+        if directory.as_os_str().is_empty() {
+            continue;
         }
-
-        let entry = trim_wide_whitespace(&path[start..end]);
-        if !entry.is_empty() {
-            if let Some(mut java_executable) = WidePathBuf::from_utf16(entry) {
-                if java_executable.push_path_component_str(java_executable_name) {
-                    if wide_contains(java_executable.as_slice(), oracle_java) {
-                        // Keep the upstream exclusion for Oracle's shared shim
-                        // directory, which often is not a real JVM install.
-                        log_verbose_fmt(format_args!(
-                            "Ignore Oracle Java {}",
-                            WideDisplay(java_executable.as_slice())
-                        ));
-                    } else {
-                        log_verbose_fmt(format_args!(
-                            "Checking {}",
-                            WideDisplay(java_executable.as_slice())
-                        ));
-                        let _ = result.try_add(java_executable);
-                    }
-                }
-            }
+        let executable = directory.join(java_executable_name);
+        if executable
+            .as_os_str()
+            .as_encoded_bytes()
+            .windows(ORACLE_JAVA.len())
+            .any(|part| part == ORACLE_JAVA)
+        {
+            log_verbose_fmt(format_args!("Ignore Oracle Java {}", executable.display()));
+        } else {
+            log_verbose_fmt(format_args!("Checking {}", executable.display()));
+            result.try_add(executable);
         }
+    }
+}
 
-        start = end + 1;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trim_path_entry_preserves_unpaired_surrogates() {
+        let entry = OsString::from_wide(&[0x3000, 0xD800, 0x20]);
+        assert_eq!(
+            trim_path_entry(&entry).as_os_str(),
+            OsString::from_wide(&[0xD800])
+        );
+        assert_eq!(trim_path_entry(OsStr::new("  ")), Path::new(""));
     }
 }

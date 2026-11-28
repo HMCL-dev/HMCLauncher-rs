@@ -1,5 +1,7 @@
 use core::mem::zeroed;
-use core::ptr;
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::{
     ERROR_SUCCESS, GetLastError, HMODULE, MAX_PATH, SetLastError,
 };
@@ -8,9 +10,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     INVALID_FILE_ATTRIBUTES,
 };
 use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
-use windows_sys::Win32::System::LibraryLoader::{
-    GetModuleFileNameW, GetModuleHandleW, GetProcAddress,
-};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::SystemInformation::{
     GetNativeSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
     PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64, SYSTEM_INFO,
@@ -18,14 +18,13 @@ use windows_sys::Win32::System::SystemInformation::{
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::core::{PCWSTR, s, w};
 
-use super::wide::WideString;
-use super::wide_path::WidePathBuf;
+use super::wide::{WideString, wide_null};
 
 /// Hold the launcher's working directory and the file name passed to
 /// `java -jar`.
 pub struct SelfPath {
-    pub workdir: WidePathBuf,
-    pub jar_path: WidePathBuf,
+    pub workdir: PathBuf,
+    pub jar_path: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,43 +124,10 @@ impl Arch {
 /// Split the launcher's full module path into its working directory and file
 /// name.
 pub fn get_self_path() -> Option<SelfPath> {
-    let mut size = MAX_PATH as usize;
-    let mut buffer = WideString::new();
-
-    loop {
-        if !buffer.reserve_exact(size) {
-            return None;
-        }
-
-        let result =
-            unsafe { GetModuleFileNameW(ptr::null_mut(), buffer.as_mut_ptr(), size as u32) }
-                as usize;
-        if result == 0 {
-            return None;
-        }
-
-        if result < size {
-            unsafe {
-                buffer.set_len(result);
-            }
-            break;
-        }
-
-        // Keep growing until the full path fits instead of assuming MAX_PATH.
-        size = size.checked_add(MAX_PATH as usize)?;
-    }
-
-    let path = buffer.as_slice();
-    let slash = path
-        .iter()
-        .rposition(|&unit| unit == b'\\' as u16 || unit == b'/' as u16)?;
-    if slash + 1 >= path.len() {
-        return None;
-    }
-
+    let path = std::env::current_exe().ok()?;
     Some(SelfPath {
-        workdir: WidePathBuf::from_utf16(&path[..slash])?,
-        jar_path: WidePathBuf::from_utf16(&path[slash + 1..])?,
+        workdir: path.parent()?.to_owned(),
+        jar_path: PathBuf::from(path.file_name()?),
     })
 }
 
@@ -204,13 +170,18 @@ pub fn get_env_var(name: PCWSTR) -> Option<WideString> {
 }
 
 /// Read an environment variable that represents a filesystem path.
-pub fn get_env_path(name: PCWSTR) -> Option<WidePathBuf> {
-    Some(WidePathBuf::from_wide_string(get_env_var(name)?))
+pub fn get_env_path(name: PCWSTR) -> Option<PathBuf> {
+    Some(PathBuf::from(OsString::from_wide(
+        get_env_var(name)?.as_slice(),
+    )))
 }
 
 /// Treat only ordinary filesystem files as valid launcher targets.
-pub fn is_regular_file(path: &WidePathBuf) -> bool {
-    let attributes = unsafe { GetFileAttributesW(path.as_pcwstr()) };
+pub fn is_regular_file(path: &Path) -> bool {
+    let Some(path) = wide_null(path.as_os_str()) else {
+        return false;
+    };
+    let attributes = unsafe { GetFileAttributesW(path.as_ptr()) };
     attributes != INVALID_FILE_ATTRIBUTES
         && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0
         && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0

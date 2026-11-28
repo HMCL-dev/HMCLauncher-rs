@@ -12,7 +12,7 @@ pub(crate) const EN: Messages = Messages {
     download_java_prompt: "Click 'OK' to start downloading Java.\nPlease restart HMCL after installing Java.",
 };
 
-pub(crate) const ZH_CN: Messages = Messages {
+pub(crate) const ZH_HANS: Messages = Messages {
     self_path_error: "获取程序路径失败。",
     invalid_java_home: "HMCL_JAVA_HOME 所指向的 Java 路径无效，请更新或删除该变量。\n",
     java_required: "HMCL 需要 Java 17 或更高版本才能运行。",
@@ -31,11 +31,11 @@ fn select_messages(languages: &[impl AsRef<str>]) -> &'static Messages {
             return &EN;
         }
         if language.eq_ignore_ascii_case("zh")
-            && subtags.next().is_some_and(|subtag| {
+            && subtags.next().is_none_or(|subtag| {
                 subtag.eq_ignore_ascii_case("Hans") || subtag.eq_ignore_ascii_case("CN")
             })
         {
-            return &ZH_CN;
+            return &ZH_HANS;
         }
     }
     &EN
@@ -49,7 +49,7 @@ mod tests {
     fn uses_the_first_supported_language() {
         assert_eq!(
             select_messages(&["fr-FR", "zh-CN", "en"]).java_required,
-            ZH_CN.java_required
+            ZH_HANS.java_required
         );
         assert_eq!(
             select_messages(&["en-GB", "zh-CN"]).java_required,
@@ -57,7 +57,15 @@ mod tests {
         );
         assert_eq!(
             select_messages(&["ZH-hANS-tw"]).java_required,
-            ZH_CN.java_required
+            ZH_HANS.java_required
+        );
+    }
+
+    #[test]
+    fn defaults_bare_chinese_to_simplified_chinese() {
+        assert_eq!(
+            select_messages(&["zh", "en"]).java_required,
+            ZH_HANS.java_required
         );
     }
 

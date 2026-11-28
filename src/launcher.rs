@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use crate::HMCL_LAUNCHER_VERSION;
 use crate::debug::{attach_console, is_verbose, log, set_verbose_output, verbose};
-use crate::java::windows::{search_java_in_program_files, search_java_in_registry};
 use crate::java::{JavaList, JavaOptions, launch_jvm, search_java_in_dir, search_java_in_path};
 use crate::messages;
 use crate::platform::{Arch, get_self_path, is_regular_file, ui};
+use crate::win32::java::{search_java_in_program_files, search_java_in_registry};
 
 fn env_path(name: &str) -> Option<PathBuf> {
     env::var_os(name)

@@ -1,11 +1,11 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use super::{JavaList, JavaVersion, search_java_in_dir};
+use super::{file_version, registry};
 use crate::debug::verbose;
-use crate::win32::{file_version, registry};
+use crate::java::{JavaList, JavaVersion, search_java_in_dir};
 
-pub(super) fn read_java_version(path: &Path) -> JavaVersion {
+pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
     let [major, minor, build, revision] = file_version::read(path).unwrap_or_default();
     JavaVersion {
         major,
@@ -60,7 +60,7 @@ fn trim_path_entry(entry: &OsStr) -> &Path {
 }
 
 /// Return a Java candidate for a nonempty PATH entry outside Oracle's shared shim directory.
-pub(super) fn java_from_path_entry(entry: &Path, java_executable_name: &str) -> Option<PathBuf> {
+pub(crate) fn java_from_path_entry(entry: &Path, java_executable_name: &str) -> Option<PathBuf> {
     const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
     let directory = trim_path_entry(entry.as_os_str());
     if directory.as_os_str().is_empty() {

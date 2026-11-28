@@ -1,5 +1,6 @@
 pub(crate) mod console;
 pub(crate) mod file_version;
+pub(crate) mod java;
 pub(crate) mod language;
 pub(crate) mod platform;
 pub(crate) mod process;

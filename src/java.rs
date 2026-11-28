@@ -3,14 +3,11 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use self::windows::{java_from_path_entry, read_java_version};
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
 use crate::debug::{log, verbose};
 use crate::platform::is_regular_file;
 use crate::platform::process::{self, Argument};
-
-#[cfg(windows)]
-pub(crate) mod windows;
+use crate::win32::java::{java_from_path_entry, read_java_version};
 
 /// Collect the filesystem and JVM options needed to launch HMCL.
 pub struct JavaOptions {

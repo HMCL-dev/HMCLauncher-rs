@@ -6,12 +6,12 @@ use crate::HMCL_LAUNCHER_VERSION;
 use crate::debug::log;
 use crate::java::{JavaOptions, find_java_runtimes, launch_jvm};
 use crate::messages;
-use crate::platform::{Platform, env_path};
+use crate::platform::{Arch, env_path, java_executable_name};
 use crate::win32;
 
-fn offer_java_download(platform: Platform) {
+fn offer_java_download(arch: Arch) {
     let messages = messages::current();
-    let Some(url) = platform.download_link() else {
+    let Some(url) = arch.download_link() else {
         win32::show_error(messages.install_java_manually);
         return;
     };
@@ -23,7 +23,7 @@ fn offer_java_download(platform: Platform) {
 /// Execute the launcher flow and return a WinMain-style exit code.
 pub fn run() -> i32 {
     let has_stdout = win32::init_stdout();
-    let platform = Platform::current();
+    let arch = Arch::current();
 
     let self_path = match env::current_exe() {
         Ok(path) => path,
@@ -46,7 +46,7 @@ pub fn run() -> i32 {
     };
 
     log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
-    log!("System Architecture: {}", platform.arch.display_name());
+    log!("System Architecture: {}", arch.display_name());
     log!("Working directory: {}", options.workdir.display());
     log!("EXE File: {}", self_path.display());
     if let Some(jvm_options) = options.jvm_options.as_ref() {
@@ -56,8 +56,8 @@ pub fn run() -> i32 {
     let hmcl_java_home = env_path("HMCL_JAVA_HOME");
     let candidates = find_java_runtimes(
         workdir,
-        platform,
-        platform.java_executable_name(has_stdout),
+        arch,
+        java_executable_name(has_stdout),
         hmcl_java_home.as_deref(),
     );
     if candidates.is_empty() {
@@ -85,7 +85,7 @@ pub fn run() -> i32 {
     if hmcl_java_home.is_some() {
         win32::show_error(messages::current().invalid_java_home);
     } else {
-        offer_java_download(platform);
+        offer_java_download(arch);
     }
     1
 }

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use super::{JavaRuntime, JavaSource};
-use crate::platform::{Arch, Platform, env_path, is_regular_file};
+use crate::platform::{Arch, env_path, is_regular_file};
 use crate::win32::visit_subkey_strings;
 
 /// Collect Java candidates in launch order. A nonempty HMCL_JAVA_HOME is exclusive.
@@ -11,7 +11,7 @@ use crate::win32::visit_subkey_strings;
 /// in descending version order.
 pub(crate) fn find_java_runtimes(
     workdir: &Path,
-    platform: Platform,
+    arch: Arch,
     java_executable_name: &str,
     hmcl_java_home: Option<&Path>,
 ) -> Vec<JavaRuntime> {
@@ -25,7 +25,7 @@ pub(crate) fn find_java_runtimes(
     }
 
     let bundled_jre = workdir
-        .join(platform.arch.bundled_jre_dir())
+        .join(arch.bundled_jre_dir())
         .join("bin")
         .join(java_executable_name);
     if is_regular_file(&bundled_jre) {
@@ -36,7 +36,7 @@ pub(crate) fn find_java_runtimes(
     }
 
     let first_discovered = java_runtimes.len();
-    let managed_java_dir = platform
+    let managed_java_dir = arch
         .hmcl_java_dir()
         .map(|name| Path::new(".hmcl").join("java").join(name));
     if let Some(dir) = &managed_java_dir {
@@ -71,7 +71,7 @@ pub(crate) fn find_java_runtimes(
         search_java_in_path(&mut java_runtimes, &path, java_executable_name);
     }
 
-    search_installed_java(&mut java_runtimes, platform.arch, java_executable_name);
+    search_installed_java(&mut java_runtimes, arch, java_executable_name);
 
     let discovered = &mut java_runtimes[first_discovered..];
     discovered.sort_by_key(|runtime| runtime.version);

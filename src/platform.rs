@@ -18,20 +18,14 @@ pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// An operating system supported by the launcher.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OS {
-    /// Microsoft Windows.
-    Windows,
-}
-
-impl OS {
-    /// Return the operating system targeted by this build.
-    pub const fn current() -> Self {
-        cfg_select! {
-            windows => Self::Windows,
-            _ => compile_error!("Unsupported launcher target OS"),
+/// Return the Java launcher file name for the available standard output.
+#[cfg(windows)]
+pub const fn java_executable_name(has_stdout: bool) -> &'static str {
+    cfg_select! {
+        windows => {
+            if has_stdout { "java.exe" } else { "javaw.exe" }
         }
+        _ => "java",
     }
 }
 
@@ -95,60 +89,38 @@ impl Arch {
     }
 }
 
-/// An operating system and its native processor architecture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Platform {
-    /// The operating system on which the launcher runs.
-    pub os: OS,
-    /// The system architecture used to select a Java runtime.
-    pub arch: Arch,
-}
-
-impl Platform {
-    /// Detect the host platform, including when the launcher runs under emulation.
-    pub fn current() -> Self {
-        Self {
-            os: OS::current(),
-            arch: Arch::current(),
-        }
-    }
-
-    /// Return the Java launcher file name for the available standard output.
-    pub const fn java_executable_name(self, has_stdout: bool) -> &'static str {
-        match (self.os, has_stdout) {
-            (OS::Windows, true) => "java.exe",
-            (OS::Windows, false) => "javaw.exe",
-        }
-    }
-
+#[cfg(windows)]
+impl Arch {
     /// Return the HMCL-managed runtime directory name, if available for this platform.
     pub const fn hmcl_java_dir(self) -> Option<&'static str> {
-        match (self.os, self.arch) {
-            (OS::Windows, Arch::X86) => Some("windows-x86"),
-            (OS::Windows, Arch::X86_64) => Some("windows-x86_64"),
-            (OS::Windows, Arch::ARM64) => Some("windows-arm64"),
+        cfg_select! {
+            windows => Some(match self {
+                Self::X86 => "windows-x86",
+                Self::X86_64 => "windows-x86_64",
+                Self::ARM64 => "windows-arm64",
+                _ => return None,
+            }),
             _ => None,
         }
     }
 
     /// Return the HMCL download page, if available for this platform.
     pub const fn download_link(self) -> Option<&'static str> {
-        match (self.os, self.arch) {
-            (OS::Windows, Arch::X86) => Some("https://docs.hmcl.net/downloads/windows/x86.html"),
-            (OS::Windows, Arch::X86_64) => {
-                Some("https://docs.hmcl.net/downloads/windows/x86_64.html")
-            }
-            (OS::Windows, Arch::ARM64) => {
-                Some("https://docs.hmcl.net/downloads/windows/arm64.html")
-            }
+        cfg_select! {
+            windows => Some(match self {
+                Self::X86 => "https://docs.hmcl.net/downloads/windows/x86.html",
+                Self::X86_64 => "https://docs.hmcl.net/downloads/windows/x86_64.html",
+                Self::ARM64 => "https://docs.hmcl.net/downloads/windows/arm64.html",
+                _ => return None,
+            }),
             _ => None,
         }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
-    use super::{Arch, OS, Platform};
+    use super::Arch;
 
     #[test]
     fn windows_architectures_without_hmcl_resources_return_none() {
@@ -158,12 +130,8 @@ mod tests {
             Arch::LOONGARCH64,
             Arch::MIPS64EL,
         ] {
-            let platform = Platform {
-                os: OS::Windows,
-                arch,
-            };
-            assert_eq!(platform.hmcl_java_dir(), None);
-            assert_eq!(platform.download_link(), None);
+            assert_eq!(arch.hmcl_java_dir(), None);
+            assert_eq!(arch.download_link(), None);
         }
     }
 }

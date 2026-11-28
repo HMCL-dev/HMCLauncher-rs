@@ -4,10 +4,11 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use crate::HMCL_LAUNCHER_VERSION;
-use crate::debug::{attach_console, is_verbose, log, set_verbose_output, verbose};
+use crate::debug::{is_verbose, log, set_verbose_output, verbose};
 use crate::java::{JavaList, JavaOptions, launch_jvm, search_java_in_dir, search_java_in_path};
 use crate::messages;
 use crate::platform::{Arch, get_self_path, is_regular_file, ui};
+use crate::win32::console::Console;
 use crate::win32::java::{search_java_in_program_files, search_java_in_registry};
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -25,7 +26,7 @@ fn offer_java_download(arch: Arch) {
 
 /// Execute the launcher flow and return a WinMain-style exit code.
 pub fn run() -> i32 {
-    let console_attached = attach_console();
+    let console_attached = Console::attach_parent();
     set_verbose_output(
         console_attached
             && env::var_os("HMCL_LAUNCHER_VERBOSE_OUTPUT").as_deref() != Some(OsStr::new("false")),

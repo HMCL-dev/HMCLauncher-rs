@@ -20,16 +20,19 @@ impl Write for ConsoleBuffer {
 pub(crate) struct Console(HANDLE);
 
 impl Console {
-    pub(crate) fn attach_parent() -> Option<Self> {
+    /// Attach to the parent console and start diagnostics on a fresh line.
+    /// Returns true if attachment succeeds and a valid output handle is obtained.
+    pub(crate) fn attach_parent() -> bool {
         if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } == 0 {
-            return None;
+            return false;
         }
         let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
         if handle.is_null() || handle == INVALID_HANDLE_VALUE {
-            return None;
+            return false;
         }
         CONSOLE_OUTPUT.store(handle, Ordering::Relaxed);
-        Some(Self(handle))
+        Self(handle).write(format_args!("\n"));
+        true
     }
 
     pub(crate) fn current() -> Option<Self> {

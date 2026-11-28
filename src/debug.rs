@@ -5,15 +5,6 @@ use crate::platform::{Console, local_time};
 
 static VERBOSE_OUTPUT: AtomicBool = AtomicBool::new(false);
 
-/// Start console diagnostics on a fresh line when a parent console is available.
-pub(crate) fn attach_console() -> bool {
-    let Some(console) = Console::attach_parent() else {
-        return false;
-    };
-    console.write(format_args!("\n"));
-    true
-}
-
 pub(crate) fn log_fmt(args: fmt::Arguments<'_>) {
     let Some(console) = Console::current() else {
         return;

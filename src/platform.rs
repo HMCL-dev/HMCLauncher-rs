@@ -1,7 +1,15 @@
 use std::{env, path::PathBuf};
 
+/// Treat only ordinary filesystem files as valid launcher targets.
 #[cfg(windows)]
-pub use crate::win32::is_regular_file;
+pub fn is_regular_file(path: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.is_file() && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+    })
+}
 
 /// Read a nonempty path from the environment.
 pub(crate) fn env_path(name: &str) -> Option<PathBuf> {

@@ -1,12 +1,12 @@
 use core::fmt::{self, Display, Formatter};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::{env, fs};
 
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
 use crate::debug::log;
 use crate::platform::{Platform, env_path, is_regular_file};
-use crate::win32::command_with_raw_options;
 
 #[cfg(windows)]
 mod windows;
@@ -29,7 +29,22 @@ pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bo
         .jvm_options
         .as_deref()
         .unwrap_or(OsStr::new(DEFAULT_JVM_OPTIONS));
-    let launched = command_with_raw_options(&runtime.executable_path, jvm_options)
+    let mut command = Command::new(&runtime.executable_path);
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Console::GetConsoleCP;
+        use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, NORMAL_PRIORITY_CLASS};
+
+        let mut flags = NORMAL_PRIORITY_CLASS;
+        if unsafe { GetConsoleCP() } == 0 {
+            flags |= CREATE_NO_WINDOW;
+        }
+        command.raw_arg(jvm_options).creation_flags(flags);
+    }
+
+    let launched = command
         .arg("-jar")
         .arg(options.jar_path)
         .current_dir(options.workdir)

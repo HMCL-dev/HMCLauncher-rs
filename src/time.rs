@@ -6,17 +6,32 @@ use std::fmt;
 /// Its display format is `HH:mm:ss.SSS` using a 24-hour clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalTime {
-    pub(crate) hour: u16,
-    pub(crate) minute: u16,
-    pub(crate) second: u16,
-    pub(crate) millisecond: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    millisecond: u16,
 }
 
 impl LocalTime {
     /// Read the current time of day in the system's local time zone.
     pub fn now() -> Self {
         cfg_select! {
-            windows => crate::win32::local_time(),
+            windows => {
+                use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+
+                // GetLocalTime always initializes the output SYSTEMTIME.
+                let time = unsafe {
+                    let mut time = std::mem::MaybeUninit::uninit();
+                    GetLocalTime(time.as_mut_ptr());
+                    time.assume_init()
+                };
+                Self {
+                    hour: time.wHour,
+                    minute: time.wMinute,
+                    second: time.wSecond,
+                    millisecond: time.wMilliseconds,
+                }
+            }
             _ => compile_error!("Unsupported platform for LocalTime::now()"),
         }
     }

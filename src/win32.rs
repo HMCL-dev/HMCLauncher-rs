@@ -3,22 +3,15 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, IsTerminal, Write};
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::os::windows::fs::MetadataExt;
-use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
 use std::ptr;
-use windows_sys::Win32::Foundation::{
-    ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
-    SYSTEMTIME,
-};
-use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType,
-    GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+    FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType, GetFileVersionInfoSizeW,
+    GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
 };
 use windows_sys::Win32::System::Console::{
-    ATTACH_PARENT_PROCESS, AttachConsole, GetConsoleCP, GetStdHandle, STD_OUTPUT_HANDLE,
+    ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Registry::{
@@ -26,12 +19,10 @@ use windows_sys::Win32::System::Registry::{
     RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
 };
 use windows_sys::Win32::System::SystemInformation::{
-    GetLocalTime, GetNativeSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
+    GetNativeSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
     PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64, SYSTEM_INFO,
 };
-use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, GetCurrentProcess, NORMAL_PRIORITY_CLASS,
-};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     IDOK, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
@@ -40,7 +31,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::{s, w};
 
 use crate::platform::Arch;
-use crate::time::LocalTime;
 
 /// Encode an OS string for a Win32 API that takes a NUL-terminated argument.
 fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
@@ -72,28 +62,6 @@ pub(crate) fn init_stdout() -> bool {
         let _ = writeln!(io::stdout().lock());
     }
     has_stdout()
-}
-
-/// Configure a child command with a verbatim Windows command-line fragment.
-pub(crate) fn command_with_raw_options(executable: &Path, options: &OsStr) -> Command {
-    let mut flags = NORMAL_PRIORITY_CLASS;
-    if unsafe { GetConsoleCP() } == 0 {
-        flags |= CREATE_NO_WINDOW;
-    }
-    let mut command = Command::new(executable);
-    command.raw_arg(options).creation_flags(flags);
-    command
-}
-
-pub(crate) fn local_time() -> LocalTime {
-    let mut time: SYSTEMTIME = unsafe { zeroed() };
-    unsafe { GetLocalTime(&mut time) };
-    LocalTime {
-        hour: time.wHour,
-        minute: time.wMinute,
-        second: time.wSecond,
-        millisecond: time.wMilliseconds,
-    }
 }
 
 pub(crate) fn detect_native_arch() -> Arch {
@@ -138,13 +106,6 @@ fn wow64_native_arch() -> Option<Arch> {
     })
 }
 
-/// Treat only ordinary filesystem files as valid launcher targets.
-pub fn is_regular_file(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
-        metadata.is_file() && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
-    })
-}
-
 /// Read the four components of the file version from a PE version resource.
 pub(crate) fn read_file_version(path: &Path) -> Option<[u16; 4]> {
     let path = wide_null(path.as_os_str())?;
@@ -174,46 +135,6 @@ pub(crate) fn read_file_version(path: &Path) -> Option<[u16; 4]> {
         (info.dwFileVersionLS >> 16) as u16,
         info.dwFileVersionLS as u16,
     ])
-}
-
-/// Return the user's UI language tags in preference order.
-pub(crate) fn preferred_language_tags() -> Vec<String> {
-    let mut count = 0;
-    let mut buffer = Vec::new();
-    loop {
-        let mut size = 0;
-        if unsafe {
-            GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, ptr::null_mut(), &mut size)
-        } == 0
-            || size == 0
-        {
-            return Vec::new();
-        }
-        buffer.resize(size as usize, 0);
-        if unsafe {
-            GetUserPreferredUILanguages(
-                MUI_LANGUAGE_NAME,
-                &mut count,
-                buffer.as_mut_ptr(),
-                &mut size,
-            )
-        } != 0
-        {
-            buffer.truncate(size as usize);
-            return decode_language_tags(&buffer);
-        }
-        if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
-            return Vec::new();
-        }
-    }
-}
-
-fn decode_language_tags(buffer: &[u16]) -> Vec<String> {
-    buffer
-        .split(|&unit| unit == 0)
-        .take_while(|language| !language.is_empty())
-        .filter_map(|language| String::from_utf16(language).ok())
-        .collect()
 }
 
 fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
@@ -360,13 +281,5 @@ mod tests {
     #[test]
     fn rejects_embedded_nul() {
         assert!(wide_null(OsStr::new("a\0b")).is_none());
-    }
-
-    #[test]
-    fn decodes_language_tags_in_order() {
-        let mut buffer: Vec<_> = "zh-TW\0en-CA-".encode_utf16().collect();
-        buffer.extend([0xD800, 0]);
-        buffer.extend("en-US\0zh-CN\0\0".encode_utf16());
-        assert_eq!(decode_language_tags(&buffer), ["zh-TW", "en-US", "zh-CN"]);
     }
 }

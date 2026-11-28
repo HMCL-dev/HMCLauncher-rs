@@ -16,10 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use toml::Table;
 
 /// Point at the launcher's Windows resource script.
 const RESOURCE_FILE: &str = "resources/HMCL.rc";
@@ -27,13 +25,17 @@ const RESOURCE_FILE: &str = "resources/HMCL.rc";
 /// Generate version metadata for the Windows resource script and expose it to
 /// the crate as build-time environment variables.
 fn main() {
-    let version = ProjectVersion::get();
+    let version = env!("CARGO_PKG_VERSION").replace('+', ".");
+    let parts: Vec<_> = version.split('.').collect();
+    let [major, minor, patch, tweak] = parts.as_slice() else {
+        panic!("Expected package version in major.minor.patch+tweak format");
+    };
     let macros = [
-        format!("PROJECT_VERSION=\"{}\"", &version.version),
-        format!("PROJECT_VERSION_MAJOR={}", &version.major),
-        format!("PROJECT_VERSION_MINOR={}", &version.minor),
-        format!("PROJECT_VERSION_PATCH={}", &version.patch),
-        format!("PROJECT_VERSION_TWEAK={}", &version.tweak),
+        format!("PROJECT_VERSION=\"{version}\""),
+        format!("PROJECT_VERSION_MAJOR={major}"),
+        format!("PROJECT_VERSION_MINOR={minor}"),
+        format!("PROJECT_VERSION_PATCH={patch}"),
+        format!("PROJECT_VERSION_TWEAK={tweak}"),
     ];
     let target = std::env::var("TARGET").expect("TARGET is not set by Cargo");
 
@@ -43,7 +45,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-env-changed=RC_{target}");
     println!("cargo:rerun-if-env-changed=RC_{}", target.replace('-', "_"));
-    println!("cargo:rustc-env=HMCL_LAUNCHER_VERSION={}", version.version);
+    println!("cargo:rustc-env=HMCL_LAUNCHER_VERSION={version}");
 
     if target.ends_with("-windows-msvc") {
         embed_resource::compile(RESOURCE_FILE, &macros)
@@ -157,44 +159,4 @@ fn is_command_available(command: &str) -> bool {
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
-}
-
-/// Hold the four-part semantic version split that the Windows resource script
-/// expects.
-struct ProjectVersion {
-    version: String,
-    major: String,
-    minor: String,
-    patch: String,
-    tweak: String,
-}
-
-impl ProjectVersion {
-    /// Read the package version from `Cargo.toml` and split it into the four
-    /// numeric components expected by the resource script.
-    fn get() -> ProjectVersion {
-        let project_properties = fs::read_to_string("Cargo.toml")
-            .unwrap()
-            .parse::<Table>()
-            .unwrap();
-
-        let package_properties = project_properties["package"].as_table().unwrap();
-        let project_version = package_properties["version"]
-            .as_str()
-            .unwrap()
-            .replace("+", ".");
-
-        let parts = project_version.split('.').collect::<Vec<&str>>();
-        if parts.len() == 4 {
-            ProjectVersion {
-                version: project_version.clone(),
-                major: parts[0].to_string(),
-                minor: parts[1].to_string(),
-                patch: parts[2].to_string(),
-                tweak: parts[3].to_string(),
-            }
-        } else {
-            panic!("Cargo.toml has invalid format")
-        }
-    }
 }

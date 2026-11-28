@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 #[cfg(windows)]
-pub use crate::win32::platform::{get_env_path, get_env_var, is_regular_file};
+pub use crate::win32::platform::is_regular_file;
 
 /// Return the user's preferred UI language tags, most preferred first.
 /// An empty list means the platform supplied no usable preference.

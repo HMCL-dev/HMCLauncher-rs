@@ -3,15 +3,9 @@
 #include <sdkddkver.h>
 #include "windows.h"
 
-#define IDC_MYICON                      2
-#define IDD_HMCL_DIALOG                 102
 #define IDS_APP_TITLE                   103
-#define IDM_ABOUT                       104
 #define IDI_HMCL                        107
 #define IDC_HMCL                        109
-#define IDR_MAINFRAME                   128
-#define ID_SCRIPT_DOWNLOAD_JAVA         160
-#define IDC_STATIC                      -1
 
 /////////////////////////////////////////////////////////////////////////////
 //

@@ -8,9 +8,16 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
-use super::wide::WideString;
-
 static CONSOLE_OUTPUT: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(ptr::null_mut());
+
+struct ConsoleLine(Vec<u16>);
+
+impl Write for ConsoleLine {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0.extend(text.encode_utf16());
+        Ok(())
+    }
+}
 
 /// Attach to the parent console and enable launcher diagnostics.
 pub(crate) fn attach_console() -> bool {
@@ -35,7 +42,7 @@ pub(crate) fn log_fmt(args: fmt::Arguments<'_>) {
     let mut time: SYSTEMTIME = unsafe { zeroed() };
     unsafe { GetLocalTime(&mut time) };
 
-    let mut line = WideString::new();
+    let mut line = ConsoleLine(Vec::new());
     if write!(
         &mut line,
         "[{:02}:{:02}:{:02}.{:03}] [HMCLauncher] {args}\r\n",
@@ -43,7 +50,7 @@ pub(crate) fn log_fmt(args: fmt::Arguments<'_>) {
     )
     .is_ok()
     {
-        write_console(handle, line.as_slice());
+        write_console(handle, &line.0);
     }
 }
 

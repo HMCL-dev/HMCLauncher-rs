@@ -19,11 +19,12 @@ fn env_path(name: &str) -> Option<PathBuf> {
 
 /// Execute the launcher flow and return a WinMain-style exit code.
 pub fn run() -> i32 {
-    let verbose_output =
-        env::var_os("HMCL_LAUNCHER_VERBOSE_OUTPUT").as_deref() != Some(OsStr::new("false"));
-    set_verbose_output(verbose_output);
-
-    let java_executable_name = if attach_console() {
+    let console_attached = attach_console();
+    set_verbose_output(
+        console_attached
+            && env::var_os("HMCL_LAUNCHER_VERBOSE_OUTPUT").as_deref() != Some(OsStr::new("false")),
+    );
+    let java_executable_name = if console_attached {
         "java.exe"
     } else {
         "javaw.exe"
@@ -115,7 +116,7 @@ pub fn run() -> i32 {
         log_verbose_fmt(format_args!("Checking JAVA_HOME"));
         let java = java_home.join("bin").join(java_executable_name);
         if is_regular_file(&java) {
-            let _ = java_runtimes.try_add(java);
+            java_runtimes.try_add_existing(java);
         } else {
             log_fmt(format_args!(
                 "JAVA_HOME is set to {}, but the Java executable {} does not exist",
@@ -172,12 +173,8 @@ pub fn run() -> i32 {
             log_fmt(format_args!("{message}"));
         }
 
-        let runtimes = java_runtimes.runtimes.as_slice();
-        let mut index = runtimes.len();
-        while index > 0 {
-            // Try higher versions first after sorting ascending.
-            index -= 1;
-            if launch_jvm(&runtimes[index].executable_path, &options) {
+        for runtime in java_runtimes.runtimes.iter().rev() {
+            if launch_jvm(&runtime.executable_path, &options) {
                 return 0;
             }
         }

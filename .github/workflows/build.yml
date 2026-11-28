@@ -11,7 +11,6 @@ jobs:
       contents: write
     env:
       LAUNCHER_PATH: target\i686-win7-windows-msvc\release\HMCLauncher.exe
-      RUST_TOOLCHAIN: nightly-2026-04-16
       HMCL_VERSION: 3.17.3
     steps:
       - uses: actions/checkout@v6
@@ -20,7 +19,7 @@ jobs:
         run: echo "SHORT_SHA=$("${{ github.sha }}".Substring(0, 7))" >> $env:GITHUB_ENV
       - name: Setup Rust
         shell: pwsh
-        run: rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --component rust-src
+        run: rustup toolchain install --profile minimal
       - name: Build HMCLauncher
         shell: pwsh
         run: |

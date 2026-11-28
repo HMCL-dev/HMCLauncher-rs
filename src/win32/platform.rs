@@ -1,13 +1,8 @@
 use core::mem::zeroed;
-use std::ffi::OsString;
-use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::MetadataExt;
-use std::path::{Path, PathBuf};
-use windows_sys::Win32::Foundation::{
-    ERROR_SUCCESS, GetLastError, HMODULE, MAX_PATH, SetLastError,
-};
+use std::path::Path;
+use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::SystemInformation::{
     GetNativeSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
@@ -16,7 +11,6 @@ use windows_sys::Win32::System::SystemInformation::{
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::core::{PCWSTR, s, w};
 
-use super::wide::WideString;
 use crate::platform::Arch;
 
 impl Arch {
@@ -85,51 +79,6 @@ impl Arch {
             Self::X86 => w!("https://docs.hmcl.net/downloads/windows/x86.html"),
         }
     }
-}
-
-/// Read an environment variable into owned UTF-16 storage.
-pub fn get_env_var(name: PCWSTR) -> Option<WideString> {
-    let mut size = MAX_PATH as usize;
-    let mut output = WideString::new();
-
-    while size < 32 * 1024 {
-        if !output.reserve_exact(size) {
-            return None;
-        }
-
-        unsafe {
-            SetLastError(ERROR_SUCCESS);
-        }
-        let result = unsafe { GetEnvironmentVariableW(name, output.as_mut_ptr(), size as u32) };
-
-        if result == 0 {
-            // Zero means either "missing" or "present but empty"; LastError is
-            // what distinguishes the two cases.
-            let error = unsafe { GetLastError() };
-            if error != ERROR_SUCCESS {
-                return None;
-            }
-        }
-
-        let result = result as usize;
-        if result < size {
-            unsafe {
-                output.set_len(result);
-            }
-            return Some(output);
-        }
-
-        size = if result == size { result + 1 } else { result };
-    }
-
-    None
-}
-
-/// Read an environment variable that represents a filesystem path.
-pub fn get_env_path(name: PCWSTR) -> Option<PathBuf> {
-    Some(PathBuf::from(OsString::from_wide(
-        get_env_var(name)?.as_slice(),
-    )))
 }
 
 /// Treat only ordinary filesystem files as valid launcher targets.

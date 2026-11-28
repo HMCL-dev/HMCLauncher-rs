@@ -7,7 +7,6 @@ name = "HMCLauncher"
 version = "2026.1.0+0"
 dependencies = [
  "embed-resource",
- "toml",
  "windows-sys",
 ]
 

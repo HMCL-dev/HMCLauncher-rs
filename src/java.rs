@@ -66,11 +66,14 @@ impl JavaList {
     }
 
     /// Add one candidate runtime when it exists, is unique, and is new enough.
-    pub fn try_add(&mut self, java_executable: PathBuf) -> bool {
-        if !is_regular_file(&java_executable) {
-            return false;
+    pub fn try_add(&mut self, java_executable: PathBuf) {
+        if is_regular_file(&java_executable) {
+            self.try_add_existing(java_executable);
         }
+    }
 
+    /// Consider a candidate whose path has already been checked.
+    pub fn try_add_existing(&mut self, java_executable: PathBuf) {
         if self
             .runtimes
             .iter()
@@ -80,15 +83,12 @@ impl JavaList {
                 "Ignore duplicate Java {}",
                 java_executable.display()
             ));
-            return false;
+            return;
         }
 
         let version = read_java_version(&java_executable);
-        let ignored = if version.is_acceptable() {
-            ""
-        } else {
-            ", Ignored"
-        };
+        let acceptable = version.is_acceptable();
+        let ignored = if acceptable { "" } else { ", Ignored" };
         log_verbose_fmt(format_args!(
             "Found Java {}, Version {}{}",
             java_executable.display(),
@@ -96,22 +96,18 @@ impl JavaList {
             ignored
         ));
 
-        if !version.is_acceptable() {
-            return false;
+        if acceptable {
+            self.runtimes.push(JavaRuntime {
+                version,
+                executable_path: java_executable,
+            });
         }
-
-        self.runtimes.push(JavaRuntime {
-            version,
-            executable_path: java_executable,
-        });
-        true
     }
 
     /// Sort runtimes from lowest to highest version so callers can try the best
     /// match last-to-first.
     pub fn sort_by_version(&mut self) {
-        self.runtimes
-            .sort_by(|left, right| left.version.cmp(&right.version));
+        self.runtimes.sort_by_key(|runtime| runtime.version);
     }
 }
 

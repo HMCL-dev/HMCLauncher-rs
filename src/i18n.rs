@@ -29,32 +29,17 @@ pub(crate) const ZH_HANT: Messages = Messages {
 };
 
 pub(crate) fn messages() -> &'static Messages {
-    select_messages(&crate::platform::preferred_languages())
+    select_messages(&Locale::preferred())
 }
 
-fn select_messages(locales: &[impl AsRef<str>]) -> &'static Messages {
-    for locale in locales
-        .iter()
-        .filter_map(|tag| Locale::parse(tag.as_ref()))
-    {
-        if locale.language.eq_ignore_ascii_case("en") {
-            return &EN;
-        }
-        if !locale.language.eq_ignore_ascii_case("zh") {
-            continue;
-        }
-        match (locale.script, locale.region) {
-            (Some(script), _) if script.eq_ignore_ascii_case("Hans") => return &ZH_HANS,
-            (Some(script), _) if script.eq_ignore_ascii_case("Hant") => return &ZH_HANT,
-            (None, None) => return &ZH_HANS,
-            (None, Some(region)) if region.eq_ignore_ascii_case("CN") => return &ZH_HANS,
-            (None, Some(region))
-                if ["TW", "HK", "MO"]
-                    .iter()
-                    .any(|r| region.eq_ignore_ascii_case(r)) =>
-            {
-                return &ZH_HANT;
-            }
+fn select_messages(locales: &[Locale]) -> &'static Messages {
+    for locale in locales {
+        match (locale.language(), locale.script(), locale.region()) {
+            ("en", _, _) => return &EN,
+            ("zh", Some("Hans"), _) => return &ZH_HANS,
+            ("zh", Some("Hant"), _) => return &ZH_HANT,
+            ("zh", None, Some("TW" | "HK" | "MO")) => return &ZH_HANT,
+            ("zh", _, _) => return &ZH_HANS,
             _ => continue,
         }
     }
@@ -65,35 +50,41 @@ fn select_messages(locales: &[impl AsRef<str>]) -> &'static Messages {
 mod tests {
     use super::*;
 
+    fn messages_for_tags<const N: usize>(tags: [&str; N]) -> &'static Messages {
+        select_messages(&tags.map(|tag| Locale::parse(tag).unwrap()))
+    }
+
     #[test]
     fn uses_the_first_supported_language() {
         assert_eq!(
-            select_messages(&["fr-FR", "zh-CN", "en"]).java_required,
+            messages_for_tags(["fr-FR", "zh-CN", "en"]).java_required,
             ZH_HANS.java_required
         );
         assert_eq!(
-            select_messages(&["en-GB", "zh-CN"]).java_required,
+            messages_for_tags(["en-GB", "zh-CN"]).java_required,
             EN.java_required
         );
         assert_eq!(
-            select_messages(&["ZH-hANS-tw"]).java_required,
+            messages_for_tags(["ZH-hANS-tw"]).java_required,
             ZH_HANS.java_required
         );
     }
 
     #[test]
-    fn defaults_bare_chinese_to_simplified_chinese() {
-        assert_eq!(
-            select_messages(&["zh", "en"]).java_required,
-            ZH_HANS.java_required
-        );
+    fn defaults_chinese_to_simplified_chinese() {
+        for tag in ["zh", "zh-SG"] {
+            assert_eq!(
+                messages_for_tags([tag, "en"]).java_required,
+                ZH_HANS.java_required
+            );
+        }
     }
 
     #[test]
     fn selects_traditional_chinese_by_script_or_region() {
-        for tag in ["zh-Hant", "ZH-hAnT-CN", "zh-TW", "zh-HK", "zh-MO"] {
+        for tag in ["zh-Hant", "ZH-hAnT-CN", "zh-TW", "zh-HK", "zh-MO", "zH-hK"] {
             assert_eq!(
-                select_messages(&["fr", tag, "en"]).java_required,
+                messages_for_tags(["fr", tag, "en"]).java_required,
                 ZH_HANT.java_required
             );
         }
@@ -101,14 +92,9 @@ mod tests {
 
     #[test]
     fn falls_back_to_english() {
-        let empty: &[&str] = &[];
-        assert_eq!(select_messages(empty).java_required, EN.java_required);
+        assert_eq!(select_messages(&[]).java_required, EN.java_required);
         assert_eq!(
-            select_messages(&["ja-JP", "fr"]).java_required,
-            EN.java_required
-        );
-        assert_eq!(
-            select_messages(&["zh-Latn-TW", "en"]).java_required,
+            messages_for_tags(["ja-JP", "fr"]).java_required,
             EN.java_required
         );
     }

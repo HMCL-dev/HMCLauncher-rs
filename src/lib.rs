@@ -10,7 +10,7 @@ mod i18n;
 mod java;
 #[cfg(windows)]
 mod launcher;
-mod locale;
+pub mod locale;
 pub mod platform;
 #[cfg(windows)]
 mod win32;

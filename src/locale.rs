@@ -13,7 +13,6 @@ impl Locale {
     pub fn preferred() -> Vec<Self> {
         cfg_select! {
             windows => crate::win32::preferred_ui_languages()
-                .into_iter()
                 .filter_map(Self::parse)
                 .collect(),
             _ => Vec::new(),

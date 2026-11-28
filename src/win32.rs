@@ -45,8 +45,8 @@ fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
     Some(units)
 }
 
-/// Return the user's UI language names in preference order, or an empty list on failure.
-pub(crate) fn preferred_ui_languages() -> Vec<String> {
+/// Yield the user's UI language names in preference order, or none on failure.
+pub(crate) fn preferred_ui_languages() -> impl Iterator<Item = String> {
     let mut count = 0;
     let mut buffer = Vec::new();
     loop {
@@ -56,7 +56,7 @@ pub(crate) fn preferred_ui_languages() -> Vec<String> {
         } == 0
             || size == 0
         {
-            return Vec::new();
+            break;
         }
 
         buffer.resize(size as usize, 0);
@@ -70,20 +70,26 @@ pub(crate) fn preferred_ui_languages() -> Vec<String> {
         } != 0
         {
             buffer.truncate(size as usize);
-            return decode_ui_languages(&buffer);
+            return decode_ui_languages(buffer);
         }
         if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
-            return Vec::new();
+            break;
         }
     }
+    decode_ui_languages(Vec::new())
 }
 
-fn decode_ui_languages(buffer: &[u16]) -> Vec<String> {
-    buffer
-        .split(|&unit| unit == 0)
-        .take_while(|tag| !tag.is_empty())
-        .filter_map(|tag| String::from_utf16(tag).ok())
-        .collect()
+fn decode_ui_languages(buffer: Vec<u16>) -> impl Iterator<Item = String> {
+    let mut offset = 0;
+    std::iter::from_fn(move || {
+        let tag = buffer.get(offset..)?.split(|&unit| unit == 0).next()?;
+        if tag.is_empty() {
+            return None;
+        }
+        offset += tag.len() + 1;
+        Some(String::from_utf16(tag))
+    })
+    .filter_map(Result::ok)
 }
 
 /// Returns whether stdout refers to a character device, file, or pipe.
@@ -321,10 +327,10 @@ mod tests {
         let mut buffer: Vec<_> = "zh-TW\0!\0en-CA-".encode_utf16().collect();
         buffer.extend([0xD800, 0]);
         buffer.extend("en-US\0zh-CN\0\0fr-FR\0".encode_utf16());
-        assert_eq!(
-            decode_ui_languages(&buffer),
-            ["zh-TW", "!", "en-US", "zh-CN"]
-        );
+        let mut languages = decode_ui_languages(buffer);
+        assert!(languages.by_ref().eq(["zh-TW", "!", "en-US", "zh-CN"]));
+        assert_eq!(languages.next(), None);
+        assert_eq!(decode_ui_languages(Vec::new()).next(), None);
     }
 
     #[test]

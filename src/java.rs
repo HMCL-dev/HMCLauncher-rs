@@ -14,8 +14,11 @@ pub(crate) use discovery::find_java_runtimes;
 
 /// Collect the filesystem and JVM options needed to launch HMCL.
 pub struct JavaOptions<'a> {
+    /// Working directory of the new JVM.
     pub workdir: &'a Path,
+    /// Path passed to `-jar`. Relative paths resolve against `workdir`.
     pub jar_path: &'a Path,
+    /// Raw `HMCL_JAVA_OPTS` command line. Even an empty value overrides the defaults.
     pub jvm_options: Option<OsString>,
 }
 
@@ -64,9 +67,13 @@ pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bo
 /// Represent a four-part Java executable version extracted from PE metadata.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct JavaVersion {
+    /// Java major version. Zero denotes an unknown version in diagnostics.
     pub major: u16,
+    /// Second component of the executable's file version.
     pub minor: u16,
+    /// Third component of the executable's file version.
     pub build: u16,
+    /// Fourth component of the executable's file version.
     pub revision: u16,
 }
 
@@ -95,21 +102,33 @@ impl Display for JavaVersion {
 /// Where a Java executable was first accepted during discovery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JavaSource {
+    /// Runtime explicitly selected by `HMCL_JAVA_HOME`.
     HmclJavaHome,
+    /// Architecture-specific JRE shipped beside the launcher.
     Bundled,
+    /// Runtime in the launcher's local `.hmcl/java` directory.
     LauncherManagedDirectory,
+    /// Installation selected by `JAVA_HOME`.
     JavaHome,
+    /// Runtime in the user's `%APPDATA%/.hmcl/java` directory.
     AppDataManagedDirectory,
+    /// Executable found on `PATH`.
     Path,
+    /// Vendor installation under Program Files.
     ProgramFiles,
+    /// Installation listed in the JavaSoft JDK or JRE registry keys.
     Registry,
 }
 
 /// A discovered Java executable and its metadata.
 pub struct JavaRuntime {
+    /// Source that supplied this executable path.
     pub(crate) source: JavaSource,
+    /// File version, with all components zero when unavailable.
     pub version: JavaVersion,
+    /// Architecture recorded in the executable, if recognized.
     pub arch: Option<Arch>,
+    /// Path used to start the JVM.
     pub executable_path: PathBuf,
 }
 

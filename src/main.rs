@@ -16,7 +16,7 @@ pub static NvOptimusEnablement: u32 = 1;
 #[unsafe(no_mangle)]
 pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 
-/// Enter the launcher through Rust's normal `std` runtime entrypoint.
+/// Exit with the launcher's status as soon as the JVM starts or startup fails.
 fn main() {
     std::process::exit(hmclauncher::run());
 }

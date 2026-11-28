@@ -1,6 +1,6 @@
 use std::{env, path::PathBuf};
 
-/// Treat only ordinary filesystem files as valid launcher targets.
+/// Return true for a regular file whose final path component is not a reparse point.
 #[cfg(windows)]
 pub fn is_regular_file(path: &std::path::Path) -> bool {
     use std::os::windows::fs::MetadataExt;
@@ -18,7 +18,7 @@ pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Return the Java launcher file name for the available standard output.
+/// Select `java.exe` when stdout is available, or `javaw.exe` for a windowed launch.
 #[cfg(windows)]
 pub const fn java_executable_name(has_stdout: bool) -> &'static str {
     cfg_select! {
@@ -29,19 +29,27 @@ pub const fn java_executable_name(has_stdout: bool) -> &'static str {
     }
 }
 
+/// Processor architecture of a host or a Java executable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arch {
+    /// 32-bit x86 (IA-32).
     X86,
+    /// 64-bit x86 (AMD64).
     X86_64,
+    /// 32-bit Arm (AArch32).
     ARM32,
+    /// 64-bit Arm (AArch64).
     ARM64,
+    /// 64-bit RISC-V.
     RISCV64,
+    /// 64-bit LoongArch.
     LOONGARCH64,
+    /// Little-endian 64-bit MIPS.
     MIPS64EL,
 }
 
 impl Arch {
-    /// Return the native processor architecture of the host system.
+    /// Return the native host architecture, falling back to [`Self::target`] if unknown.
     pub fn current() -> Self {
         cfg_select! {
             windows => crate::win32::detect_native_arch(),
@@ -64,6 +72,7 @@ impl Arch {
         }
     }
 
+    /// Return the directory name for a JRE bundled alongside the launcher.
     pub fn bundled_jre_dir(self) -> &'static str {
         match self {
             Self::X86 => "jre-x86",
@@ -76,6 +85,7 @@ impl Arch {
         }
     }
 
+    /// Return the architecture label used in the launcher log.
     pub fn display_name(self) -> &'static str {
         match self {
             Self::X86 => "x86",
@@ -122,6 +132,7 @@ impl Arch {
 mod tests {
     use super::Arch;
 
+    /// Windows architectures without HMCL resources have neither a managed directory nor a download URL.
     #[test]
     fn windows_architectures_without_hmcl_resources_return_none() {
         for arch in [

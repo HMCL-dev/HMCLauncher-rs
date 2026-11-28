@@ -19,8 +19,7 @@
 /// Point at the launcher's Windows resource script.
 const RESOURCE_FILE: &str = "resources/HMCL.rc";
 
-/// Generate version metadata for the Windows resource script and expose it to
-/// the crate as build-time environment variables.
+/// Set the four-part launcher version and embed the icon and version resource on Windows.
 fn main() {
     let version = env!("CARGO_PKG_VERSION").replace('+', ".");
     let parts: Vec<_> = version.split('.').collect();

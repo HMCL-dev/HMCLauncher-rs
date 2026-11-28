@@ -6,9 +6,13 @@ use std::fmt;
 /// Its display format is `HH:mm:ss.SSS` using a 24-hour clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalTime {
+    /// Hour on a 24-hour clock.
     hour: u16,
+    /// Whole minutes within the hour.
     minute: u16,
+    /// Whole seconds within the minute.
     second: u16,
+    /// Milliseconds within the second.
     millisecond: u16,
 }
 
@@ -38,6 +42,7 @@ impl LocalTime {
 }
 
 impl fmt::Display for LocalTime {
+    /// Format each component with leading zeroes for the launcher's log timestamp.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,

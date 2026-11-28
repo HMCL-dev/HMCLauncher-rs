@@ -1,4 +1,4 @@
-//! Windows system calls used by the launcher.
+//! Windows system services and PE executable metadata used by the launcher.
 use crate::platform::Arch;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -32,7 +32,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::{s, w};
 
-/// Encode an OS string for a Win32 API that takes a NUL-terminated argument.
+/// Preserve Windows code units and append a terminator, rejecting embedded NULs.
 fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
     let mut units: Vec<u16> = value.encode_wide().collect();
     if units.contains(&0) {
@@ -76,6 +76,7 @@ pub(crate) fn preferred_ui_languages() -> impl Iterator<Item = String> {
     decode_ui_languages(Vec::new())
 }
 
+/// Decode names up to the first empty entry, skipping malformed UTF-16.
 fn decode_ui_languages(buffer: Vec<u16>) -> impl Iterator<Item = String> {
     let mut offset = 0;
     std::iter::from_fn(move || {
@@ -89,7 +90,7 @@ fn decode_ui_languages(buffer: Vec<u16>) -> impl Iterator<Item = String> {
     .filter_map(Result::ok)
 }
 
-/// Returns whether stdout refers to a character device, file, or pipe.
+/// Return whether stdout refers to a character device, file, or pipe.
 fn has_stdout() -> bool {
     let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
     !handle.is_null()
@@ -100,7 +101,7 @@ fn has_stdout() -> bool {
         )
 }
 
-/// Keeps inherited stdout or tries the parent console, and reports whether stdout is available.
+/// Keep inherited stdout or try the parent console, returning whether stdout is available.
 pub(crate) fn init_stdout() -> bool {
     if has_stdout() {
         return true;
@@ -111,6 +112,7 @@ pub(crate) fn init_stdout() -> bool {
     has_stdout()
 }
 
+/// Map a Windows machine identifier to a known launcher architecture.
 const fn arch_from_machine(machine: IMAGE_FILE_MACHINE) -> Option<Arch> {
     use windows_sys::Win32::System::SystemInformation::{
         IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM, IMAGE_FILE_MACHINE_ARM64,
@@ -133,6 +135,7 @@ const fn arch_from_machine(machine: IMAGE_FILE_MACHINE) -> Option<Arch> {
     }
 }
 
+/// Return the native Windows architecture, falling back to the build target if unrecognized.
 pub(crate) fn detect_native_arch() -> Arch {
     use windows_sys::Win32::System::SystemInformation::{
         GetNativeSystemInfo, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64,
@@ -141,6 +144,7 @@ pub(crate) fn detect_native_arch() -> Arch {
 
     // Resolve the newer API at runtime so the same executable loads on Windows 7.
     'wow64: {
+        /// The ABI of the optional kernel32 export reporting process and native machine types.
         type IsWow64Process2 = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> i32;
         let kernel32 = unsafe { GetModuleHandleW(w!("kernel32.dll")) };
         if kernel32.is_null() {
@@ -149,7 +153,7 @@ pub(crate) fn detect_native_arch() -> Arch {
         let Some(address) = (unsafe { GetProcAddress(kernel32, s!("IsWow64Process2")) }) else {
             break 'wow64;
         };
-        // The exported function has the IsWow64Process2 signature declared above.
+        // GetProcAddress returned the kernel32 export with the ABI declared above.
         let query: IsWow64Process2 = unsafe { std::mem::transmute(address) };
         let mut process_machine = 0;
         let mut native_machine = 0;
@@ -180,6 +184,7 @@ pub(crate) fn read_executable_arch(path: &Path) -> Option<Arch> {
     read_pe_arch(File::open(path).ok()?)
 }
 
+/// Read the architecture of a PE stream positioned at the start of the image.
 fn read_pe_arch(mut file: impl Read + Seek) -> Option<Arch> {
     let mut dos_header = [0; 64];
     file.read_exact(&mut dos_header).ok()?;
@@ -221,6 +226,7 @@ pub(crate) fn read_file_version(path: &Path) -> Option<[u16; 4]> {
         return None;
     }
 
+    // The root value points into the live resource buffer and its reported length covers the struct.
     let info = unsafe { info_ptr.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
     Some([
         (info.dwFileVersionMS >> 16) as u16,
@@ -230,6 +236,7 @@ pub(crate) fn read_file_version(path: &Path) -> Option<[u16; 4]> {
     ])
 }
 
+/// Return the selected button, or zero if the dialog could not be shown.
 fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let Some(text) = wide_null(text.as_ref()) else {
         return 0;
@@ -237,14 +244,17 @@ fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), ptr::null(), style) }
 }
 
+/// Show an error dialog with an OK button.
 pub(crate) fn show_error(text: &str) {
     message_box(text, MB_OK | MB_ICONERROR);
 }
 
+/// Show a warning dialog and return true only when the user selects OK.
 pub(crate) fn confirm(text: &str) -> bool {
     message_box(text, MB_OKCANCEL | MB_ICONWARNING) == IDOK
 }
 
+/// Ask the Windows shell to open a URL in its registered handler.
 pub(crate) fn open_url(url: &str) {
     let Some(url) = wide_null(url.as_ref()) else {
         return;
@@ -261,15 +271,20 @@ pub(crate) fn open_url(url: &str) {
     }
 }
 
-struct Key(HKEY);
+/// An owned registry key that closes on drop.
+struct Key(
+    /// A handle obtained from a successful registry key open.
+    HKEY,
+);
 
 impl Drop for Key {
+    /// Release the owned registry handle.
     fn drop(&mut self) {
         unsafe { RegCloseKey(self.0) };
     }
 }
 
-/// Visit each immediate subkey's named string value in the 64-bit view of HKLM.
+/// Visit readable `REG_SZ` values with the given name in immediate subkeys of the 64-bit HKLM view.
 pub(crate) fn visit_subkey_strings(path: &str, value_name: &str, mut visit: impl FnMut(OsString)) {
     let Some(path) = wide_null(OsStr::new(path)) else {
         return;
@@ -366,6 +381,7 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
+    /// Known machine types need only the headers, while malformed headers yield no architecture.
     #[test]
     fn reads_pe_machine_without_version_resources() {
         let mut image = [0; 0x80 + 24];
@@ -396,6 +412,7 @@ mod tests {
         assert_eq!(read_pe_arch(Cursor::new(&image)), None);
     }
 
+    /// Invalid UTF-16 is skipped without disturbing preference order or reading past the terminator.
     #[test]
     fn decodes_ui_languages_in_order_until_the_terminator() {
         let mut buffer: Vec<_> = "zh-TW\0!\0en-CA-".encode_utf16().collect();
@@ -407,12 +424,14 @@ mod tests {
         assert_eq!(decode_ui_languages(Vec::new()).next(), None);
     }
 
+    /// Win32 arguments retain unpaired surrogates and end in NUL.
     #[test]
     fn preserves_unpaired_surrogates_and_appends_terminator() {
         let value = OsString::from_wide(&[0xD800]);
         assert_eq!(wide_null(&value).unwrap(), [0xD800, 0]);
     }
 
+    /// An embedded NUL would truncate the argument passed to Windows.
     #[test]
     fn rejects_embedded_nul() {
         assert!(wide_null(OsStr::new("a\0b")).is_none());

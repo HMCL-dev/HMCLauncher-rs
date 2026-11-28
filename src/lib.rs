@@ -1,3 +1,4 @@
+//! Locate Java runtimes and launch HMCL from the executable's directory.
 #![allow(non_snake_case)]
 
 #[cfg(not(target_os = "windows"))]
@@ -9,9 +10,12 @@ mod debug;
 mod java;
 #[cfg(windows)]
 mod launcher;
+/// Language tags and the user's preferred UI locales.
 pub mod locale;
 mod messages;
+/// Host architectures and platform-specific Java locations.
 pub mod platform;
+/// Local time for launcher log timestamps.
 pub mod time;
 #[cfg(windows)]
 mod win32;
@@ -26,7 +30,7 @@ pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 =
 /// Expose the build-script-generated launcher version string to the runtime.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
-/// Run the launcher and return the process exit code expected by WinMain.
+/// Return 0 once a JVM starts, or 1 if the launcher cannot start HMCL.
 #[cfg(windows)]
 pub fn run() -> i32 {
     launcher::run()

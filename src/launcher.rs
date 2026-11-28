@@ -9,6 +9,7 @@ use crate::messages;
 use crate::platform::{Arch, env_path, java_executable_name};
 use crate::win32;
 
+/// Offer the architecture-specific download page, or show manual installation guidance.
 fn offer_java_download(arch: Arch) {
     let messages = messages::current();
     let Some(url) = arch.download_link() else {
@@ -20,7 +21,8 @@ fn offer_java_download(arch: Arch) {
     }
 }
 
-/// Execute the launcher flow and return a WinMain-style exit code.
+/// Start HMCL with the first Java candidate that can be launched.
+/// Return zero once the JVM process starts, or one if startup fails.
 pub fn run() -> i32 {
     let has_stdout = win32::init_stdout();
     let arch = Arch::current();

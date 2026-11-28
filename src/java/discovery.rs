@@ -6,9 +6,10 @@ use super::{JavaRuntime, JavaSource};
 use crate::platform::{Arch, env_path, is_regular_file};
 use crate::win32::visit_subkey_strings;
 
-/// Collect Java candidates in launch order. A nonempty HMCL_JAVA_HOME is exclusive.
+/// Collect Java candidates in launch order. A nonempty `HMCL_JAVA_HOME` is exclusive.
 /// Otherwise the bundled runtime comes first, followed by acceptable installations
-/// in descending version order.
+/// in descending version order. The minimum version applies only to those
+/// additional installations.
 pub(crate) fn find_java_runtimes(
     workdir: &Path,
     arch: Arch,
@@ -80,7 +81,7 @@ pub(crate) fn find_java_runtimes(
     java_runtimes
 }
 
-/// Add a discovered executable if it is a regular file with an acceptable version.
+/// Add a regular file with an acceptable version unless its exact path is already listed.
 fn try_add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
     if !is_regular_file(&executable)
         || runtimes
@@ -114,6 +115,7 @@ fn search_java_in_dir(
     }
 }
 
+/// Trim surrounding Unicode whitespace while preserving the path's original encoding.
 fn trim_path_entry(entry: &OsStr) -> &Path {
     let text = entry.to_string_lossy();
     let rest = text.trim_start();
@@ -148,6 +150,7 @@ fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr, java_executa
     }
 }
 
+/// Search vendor directories under Program Files and the machine-wide JavaSoft registry keys.
 fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executable_name: &str) {
     const VENDORS: [&str; 7] = [
         "Java",
@@ -192,6 +195,7 @@ mod tests {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
 
+    /// Whitespace-only entries become empty, and unpaired surrogates survive trimming.
     #[test]
     fn trim_path_entry_preserves_unpaired_surrogates() {
         let entry = OsString::from_wide(&[0x3000, 0xD800, 0x20]);

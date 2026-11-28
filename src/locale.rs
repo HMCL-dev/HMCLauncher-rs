@@ -1,9 +1,12 @@
 /// The primary language, optional script and optional region of a language tag.
-/// Languages are lowercase, scripts are titlecase and alphabetic regions are uppercase.
+/// Equality compares these three fields after case normalization.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locale {
+    /// Two or three lowercase ASCII letters.
     language: String,
+    /// Four ASCII letters in title case, when the tag specifies a script.
     script: Option<String>,
+    /// Two uppercase ASCII letters or three digits, when the tag specifies a region.
     region: Option<String>,
 }
 
@@ -50,19 +53,23 @@ impl Locale {
         })
     }
 
+    /// Return the lowercase primary language, such as `zh` or `fil`.
     pub fn language(&self) -> &str {
         &self.language
     }
 
+    /// Return the explicit script, such as `Hans` or `Hant`.
     pub fn script(&self) -> Option<&str> {
         self.script.as_deref()
     }
 
+    /// Return the explicit region, such as `TW` or `419`.
     pub fn region(&self) -> Option<&str> {
         self.region.as_deref()
     }
 }
 
+/// Check whether a subtag contains exactly the given number of ASCII letters.
 fn alpha_subtag(value: &str, length: usize) -> bool {
     value.len() == length && value.bytes().all(|b| b.is_ascii_alphabetic())
 }
@@ -71,6 +78,7 @@ fn alpha_subtag(value: &str, length: usize) -> bool {
 mod tests {
     use super::Locale;
 
+    /// Script and region are recognized only in their BCP 47 positions.
     #[test]
     fn extracts_fields_in_order() {
         for (tag, language, script, region) in [
@@ -89,17 +97,20 @@ mod tests {
         }
     }
 
+    /// Case differences in any of the three fields preserve locale identity.
     #[test]
     fn normalizes_case_for_equality() {
         let expected = Locale::parse("zh-Hant-TW").unwrap();
         assert_eq!(Locale::parse("ZH-hANT-tw").unwrap(), expected);
     }
 
+    /// A calendar extension leaves language, script and region unchanged.
     #[test]
     fn ignores_extensions_when_comparing_locales() {
         assert_eq!(Locale::parse("en-US-u-ca-gregory"), Locale::parse("en-US"));
     }
 
+    /// Empty, nonalphabetic and out-of-range primary subtags are rejected.
     #[test]
     fn requires_two_or_three_ascii_letters_for_the_language() {
         for tag in ["", "x-TW", "abcd-US", "abcdefgh", "123-US", "e1", "é"] {

@@ -3,10 +3,15 @@ use const_format::formatcp;
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION as JAVA_MAJOR;
 use crate::locale::Locale;
 
+/// Dialog text for one launcher translation.
 pub(crate) struct Messages {
+    /// Shown when the launcher cannot determine its executable path.
     pub(crate) self_path_error: &'static str,
+    /// Shown when the Java installation selected by `HMCL_JAVA_HOME` cannot launch HMCL.
     pub(crate) invalid_java_home: &'static str,
+    /// Installation instructions for platforms without a Java download link.
     pub(crate) install_java_manually: &'static str,
+    /// Confirmation shown before opening the platform's Java download page.
     pub(crate) download_java_prompt: &'static str,
 }
 
@@ -43,10 +48,12 @@ pub(crate) const ZH_HANT: Messages = Messages {
     ),
 };
 
+/// Return the translation for the user's preferred UI languages, defaulting to English.
 pub(crate) fn current() -> &'static Messages {
     select_messages(&Locale::preferred())
 }
 
+/// Use the first supported language. For Chinese, use the region only when the script is absent.
 fn select_messages(locales: &[Locale]) -> &'static Messages {
     for locale in locales {
         match (locale.language(), locale.script(), locale.region()) {
@@ -65,10 +72,12 @@ fn select_messages(locales: &[Locale]) -> &'static Messages {
 mod tests {
     use super::*;
 
+    /// Select a translation for valid test tags in preference order.
     fn messages_for_tags<const N: usize>(tags: [&str; N]) -> &'static Messages {
         select_messages(&tags.map(|tag| Locale::parse(tag).unwrap()))
     }
 
+    /// Unsupported preferences are skipped and an explicit script takes precedence over region.
     #[test]
     fn uses_the_first_supported_language() {
         assert_eq!(
@@ -85,6 +94,7 @@ mod tests {
         );
     }
 
+    /// Bare Chinese and Chinese as used in Singapore both select the Simplified translation.
     #[test]
     fn defaults_chinese_to_simplified_chinese() {
         for tag in ["zh", "zh-SG"] {
@@ -95,6 +105,7 @@ mod tests {
         }
     }
 
+    /// Hant selects Traditional Chinese, as do TW, HK and MO when no script is given.
     #[test]
     fn selects_traditional_chinese_by_script_or_region() {
         for tag in ["zh-Hant", "ZH-hAnT-CN", "zh-TW", "zh-HK", "zh-MO", "zH-hK"] {
@@ -105,6 +116,7 @@ mod tests {
         }
     }
 
+    /// English covers both an empty preference list and one containing only unsupported languages.
     #[test]
     fn falls_back_to_english() {
         assert_eq!(select_messages(&[]).self_path_error, EN.self_path_error);

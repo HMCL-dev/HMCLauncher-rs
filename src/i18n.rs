@@ -18,3 +18,56 @@ pub(crate) const ZH_CN: Messages = Messages {
     java_required: "HMCL 需要 Java 17 或更高版本才能运行。",
     download_java_prompt: "点击“确定”开始下载 Java。\n请在安装 Java 完成后重新启动 HMCL。",
 };
+
+pub(crate) fn messages() -> &'static Messages {
+    select_messages(&crate::platform::preferred_languages())
+}
+
+fn select_messages(languages: &[impl AsRef<str>]) -> &'static Messages {
+    for tag in languages {
+        let mut subtags = tag.as_ref().split('-');
+        let language = subtags.next().unwrap_or_default();
+        if language.eq_ignore_ascii_case("en") {
+            return &EN;
+        }
+        if language.eq_ignore_ascii_case("zh")
+            && subtags.next().is_some_and(|subtag| {
+                subtag.eq_ignore_ascii_case("Hans") || subtag.eq_ignore_ascii_case("CN")
+            })
+        {
+            return &ZH_CN;
+        }
+    }
+    &EN
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uses_the_first_supported_language() {
+        assert_eq!(
+            select_messages(&["fr-FR", "zh-CN", "en"]).java_required,
+            ZH_CN.java_required
+        );
+        assert_eq!(
+            select_messages(&["en-GB", "zh-CN"]).java_required,
+            EN.java_required
+        );
+        assert_eq!(
+            select_messages(&["ZH-hANS-tw"]).java_required,
+            ZH_CN.java_required
+        );
+    }
+
+    #[test]
+    fn falls_back_to_english() {
+        let empty: &[&str] = &[];
+        assert_eq!(select_messages(empty).java_required, EN.java_required);
+        assert_eq!(
+            select_messages(&["zh-Hant-CN", "zh-TW", "fr"]).java_required,
+            EN.java_required
+        );
+    }
+}

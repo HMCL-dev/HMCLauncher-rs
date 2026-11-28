@@ -3,6 +3,19 @@ use std::path::PathBuf;
 #[cfg(windows)]
 pub use crate::win32::platform::{get_env_path, get_env_var, is_regular_file};
 
+/// Return the user's preferred UI language tags, most preferred first.
+/// An empty list means the platform supplied no usable preference.
+pub fn preferred_languages() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        crate::win32::language::preferred_languages()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 /// The launcher's working directory and the file name passed to `java -jar`.
 pub struct SelfPath {
     pub workdir: PathBuf,

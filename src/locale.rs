@@ -11,13 +11,9 @@ impl Locale {
     /// Return the user's preferred UI locales, most preferred first.
     /// An empty list means the platform supplied no usable preference.
     pub fn preferred() -> Vec<Self> {
-        #[cfg(windows)]
-        {
-            crate::win32::language::preferred_locales()
-        }
-        #[cfg(not(windows))]
-        {
-            Vec::new()
+        cfg_select! {
+            windows => crate::win32::language::preferred_locales(),
+            _ => Vec::new(),
         }
     }
 

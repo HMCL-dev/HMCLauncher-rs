@@ -5,6 +5,7 @@ compile_error!("This crate only works on Windows");
 
 #[cfg(windows)]
 mod debug;
+mod i18n;
 #[cfg(windows)]
 mod java;
 #[cfg(windows)]

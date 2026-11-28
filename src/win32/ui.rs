@@ -2,65 +2,50 @@ use core::ptr;
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IDOK, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MessageBoxW, SW_SHOW,
+    IDOK, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
+    MessageBoxW, SW_SHOW,
 };
-use windows_sys::core::{PCWSTR, w};
 
+use super::wide::wide_null;
+use crate::i18n::{EN, Messages, ZH_CN};
 use crate::platform::Arch;
 
-struct I18n {
-    error_self_path: PCWSTR,
-    error_invalid_hmcl_java_home: PCWSTR,
-    error_java_not_found: PCWSTR,
+const LANGID_ZH_CN: u16 = 0x0804;
+
+fn messages_for_langid(langid: u16) -> &'static Messages {
+    match langid {
+        LANGID_ZH_CN => &ZH_CN,
+        _ => &EN,
+    }
 }
 
-fn current() -> I18n {
-    if unsafe { GetUserDefaultUILanguage() } == 2052 {
-        I18n {
-            error_self_path: w!("获取程序路径失败。"),
-            error_invalid_hmcl_java_home: w!(
-                "HMCL_JAVA_HOME 所指向的 Java 路径无效，请更新或删除该变量。\n"
-            ),
-            error_java_not_found: w!(
-                "HMCL 需要 Java 17 或更高版本才能运行，点击“确定”开始下载 Java。\n请在安装 Java 完成后重新启动 HMCL。"
-            ),
-        }
-    } else {
-        I18n {
-            error_self_path: w!("Failed to get the exe path."),
-            error_invalid_hmcl_java_home: w!(
-                "The Java path specified by HMCL_JAVA_HOME is invalid. Please update it to a valid Java installation path or remove this environment variable."
-            ),
-            error_java_not_found: w!(
-                "HMCL requires Java 17 or later to run,\nClick 'OK' to start downloading java.\nPlease restart HMCL after installing Java."
-            ),
-        }
-    }
+fn messages() -> &'static Messages {
+    messages_for_langid(unsafe { GetUserDefaultUILanguage() })
+}
+
+fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    let Some(text) = wide_null(text.as_ref()) else {
+        return 0;
+    };
+    unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), ptr::null(), style) }
 }
 
 pub(crate) fn show_self_path_error() {
-    show_error(current().error_self_path);
+    message_box(messages().self_path_error, MB_OK | MB_ICONERROR);
 }
 
 pub(crate) fn show_invalid_java_home() {
-    show_error(current().error_invalid_hmcl_java_home);
-}
-
-fn show_error(message: PCWSTR) {
-    unsafe {
-        MessageBoxW(ptr::null_mut(), message, ptr::null(), MB_OK | MB_ICONERROR);
-    }
+    message_box(messages().invalid_java_home, MB_OK | MB_ICONERROR);
 }
 
 pub(crate) fn offer_java_download(arch: Arch) {
-    unsafe {
-        if MessageBoxW(
-            ptr::null_mut(),
-            current().error_java_not_found,
-            ptr::null(),
-            MB_ICONWARNING | MB_OKCANCEL,
-        ) == IDOK
-        {
+    let messages = messages();
+    let text = format!(
+        "{}\n{}",
+        messages.java_required, messages.download_java_prompt
+    );
+    if message_box(&text, MB_ICONWARNING | MB_OKCANCEL) == IDOK {
+        unsafe {
             ShellExecuteW(
                 ptr::null_mut(),
                 ptr::null(),
@@ -70,5 +55,20 @@ pub(crate) fn offer_java_download(arch: Arch) {
                 SW_SHOW,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_simplified_chinese_only_for_china() {
+        assert_eq!(
+            messages_for_langid(0x0804).java_required,
+            ZH_CN.java_required
+        );
+        assert_eq!(messages_for_langid(0x0404).java_required, EN.java_required);
+        assert_eq!(messages_for_langid(0x0409).java_required, EN.java_required);
     }
 }

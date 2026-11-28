@@ -19,7 +19,7 @@ pub(crate) struct Messages {
 }
 
 pub(crate) const EN: Messages = Messages {
-    invalid_jvm_options: "Invalid HMCL_JAVA_OPTS: unmatched quote or trailing backslash.",
+    invalid_jvm_options: "Invalid HMCL_JAVA_OPTS: unmatched quote.",
     self_path_error: "Failed to get the exe path.",
     invalid_java_home: "The Java path specified by HMCL_JAVA_HOME is invalid. Please update it to a valid Java installation path or remove this environment variable.",
     install_java_manually: formatcp!("Please install Java {JAVA_MAJOR} or later and restart HMCL."),
@@ -32,7 +32,7 @@ pub(crate) const EN: Messages = Messages {
 };
 
 pub(crate) const ZH_HANS: Messages = Messages {
-    invalid_jvm_options: "HMCL_JAVA_OPTS 无效：引号未闭合或末尾有多余的反斜杠。",
+    invalid_jvm_options: "HMCL_JAVA_OPTS 无效：引号未闭合。",
     self_path_error: "获取程序路径失败。",
     invalid_java_home: "HMCL_JAVA_HOME 所指向的 Java 路径无效，请更新或删除该变量。\n",
     install_java_manually: formatcp!("请安装 Java {JAVA_MAJOR} 或更高版本，然后重新启动 HMCL。"),
@@ -45,7 +45,7 @@ pub(crate) const ZH_HANS: Messages = Messages {
 };
 
 pub(crate) const ZH_HANT: Messages = Messages {
-    invalid_jvm_options: "HMCL_JAVA_OPTS 無效：引號未閉合或結尾有多餘的反斜線。",
+    invalid_jvm_options: "HMCL_JAVA_OPTS 無效：引號未閉合。",
     self_path_error: "無法取得啟動器的路徑。",
     invalid_java_home: "HMCL_JAVA_HOME 指定的 Java 路徑無效。請將此環境變數設為有效的 Java 安裝路徑，或移除此變數。",
     install_java_manually: formatcp!("請安裝 Java {JAVA_MAJOR} 或更新版本，然後重新啟動 HMCL。"),

@@ -9,7 +9,6 @@ dependencies = [
  "const_format",
  "embed-resource",
  "libc",
- "shlex",
  "windows-sys",
 ]
 

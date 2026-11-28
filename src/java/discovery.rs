@@ -62,7 +62,6 @@ pub(crate) fn find_java_runtimes(
     );
 
     if let Some(java_home) = java_home {
-        log!("Checking JAVA_HOME");
         let java = java_home.join("bin").join(java_executable_name);
         if is_regular_file(&java) {
             try_add_existing_java(&mut java_runtimes, java, JavaSource::JavaHome);
@@ -85,7 +84,6 @@ pub(crate) fn find_java_runtimes(
     }
 
     if let Some(path) = env::var_os("PATH") {
-        log!("Searching in PATH");
         search_java_in_path(&mut java_runtimes, &path, java_executable_name);
     } else {
         log!("PATH: Not Found");
@@ -137,7 +135,6 @@ fn search_java_in_dir(
     java_executable_name: &str,
     source: JavaSource,
 ) {
-    log!("Searching in directory: {}", basedir.display());
     if let Ok(entries) = fs::read_dir(basedir) {
         for entry in entries.flatten() {
             try_add_java(
@@ -180,7 +177,6 @@ fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr, java_executa
             log!("Ignore Oracle Java {}", executable.display());
             continue;
         }
-        log!("Checking {}", executable.display());
         try_add_java(result, executable, JavaSource::Path);
     }
 }
@@ -214,7 +210,6 @@ fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executa
     }
 
     for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {
-        log!("Searching in registry key: HKEY_LOCAL_MACHINE\\{key}");
         visit_subkey_strings(key, "JavaHome", |home| {
             try_add_java(
                 result,

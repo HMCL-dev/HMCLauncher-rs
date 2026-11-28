@@ -5,7 +5,10 @@ use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::ptr;
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType, GetFileVersionInfoSizeW,
     GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
@@ -40,6 +43,47 @@ fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
     }
     units.push(0);
     Some(units)
+}
+
+/// Return the user's UI language names in preference order, or an empty list on failure.
+pub(crate) fn preferred_ui_languages() -> Vec<String> {
+    let mut count = 0;
+    let mut buffer = Vec::new();
+    loop {
+        let mut size = 0;
+        if unsafe {
+            GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, ptr::null_mut(), &mut size)
+        } == 0
+            || size == 0
+        {
+            return Vec::new();
+        }
+
+        buffer.resize(size as usize, 0);
+        if unsafe {
+            GetUserPreferredUILanguages(
+                MUI_LANGUAGE_NAME,
+                &mut count,
+                buffer.as_mut_ptr(),
+                &mut size,
+            )
+        } != 0
+        {
+            buffer.truncate(size as usize);
+            return decode_ui_languages(&buffer);
+        }
+        if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
+            return Vec::new();
+        }
+    }
+}
+
+fn decode_ui_languages(buffer: &[u16]) -> Vec<String> {
+    buffer
+        .split(|&unit| unit == 0)
+        .take_while(|tag| !tag.is_empty())
+        .filter_map(|tag| String::from_utf16(tag).ok())
+        .collect()
 }
 
 /// Returns whether stdout refers to a character device, file, or pipe.
@@ -271,6 +315,17 @@ pub(crate) fn visit_subkey_strings(path: &str, value_name: &str, mut visit: impl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_ui_languages_in_order_until_the_terminator() {
+        let mut buffer: Vec<_> = "zh-TW\0!\0en-CA-".encode_utf16().collect();
+        buffer.extend([0xD800, 0]);
+        buffer.extend("en-US\0zh-CN\0\0fr-FR\0".encode_utf16());
+        assert_eq!(
+            decode_ui_languages(&buffer),
+            ["zh-TW", "!", "en-US", "zh-CN"]
+        );
+    }
 
     #[test]
     fn preserves_unpaired_surrogates_and_appends_terminator() {

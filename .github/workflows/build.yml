@@ -12,7 +12,7 @@ jobs:
     env:
       LAUNCHER_PATH: target\i686-win7-windows-msvc\release\HMCLauncher.exe
       RUST_TOOLCHAIN: nightly-2026-04-16
-      HMCL_VERSION: 3.13.1
+      HMCL_VERSION: 3.17.3
     steps:
       - uses: actions/checkout@v6
       - name: Get short SHA

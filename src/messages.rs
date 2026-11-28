@@ -36,10 +36,10 @@ fn select_messages(locales: &[Locale]) -> &'static Messages {
     for locale in locales {
         match (locale.language(), locale.script(), locale.region()) {
             ("en", _, _) => return &EN,
-            ("zh", Some("Hans"), _) => return &ZH_HANS,
-            ("zh", Some("Hant"), _) => return &ZH_HANT,
-            ("zh", None, Some("TW" | "HK" | "MO")) => return &ZH_HANT,
-            ("zh", _, _) => return &ZH_HANS,
+            ("zh" | "cmn", Some("Hans"), _) => return &ZH_HANS,
+            ("zh" | "cmn", Some("Hant"), _) => return &ZH_HANT,
+            ("zh" | "cmn", None, Some("TW" | "HK" | "MO")) => return &ZH_HANT,
+            ("zh" | "cmn", _, _) => return &ZH_HANS,
             _ => continue,
         }
     }

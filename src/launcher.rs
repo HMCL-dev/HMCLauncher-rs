@@ -58,7 +58,7 @@ pub fn run() -> i32 {
     );
     if candidates.is_empty() {
         log!("No Java runtime found.");
-    } else if console_attached {
+    } else {
         let mut message = format!("Finished Java lookup, found {}", candidates.len());
         for runtime in &candidates {
             let _ = write!(

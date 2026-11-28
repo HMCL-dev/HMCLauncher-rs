@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use crate::HMCL_LAUNCHER_VERSION;
-use crate::debug::{self, log_fmt, log_verbose_fmt, set_verbose_output};
+use crate::debug::{is_verbose, log, set_verbose_output, verbose};
 use crate::java::{JavaList, JavaOptions, search_java_in_dir, search_java_in_path};
 use crate::platform::{Arch, get_self_path, is_regular_file};
 use crate::win32::debug::attach_console;
@@ -33,7 +33,7 @@ pub fn run() -> i32 {
     let arch = Arch::current();
 
     let Some(self_path) = get_self_path() else {
-        log_fmt(format_args!("Failed to get self path"));
+        log!("Failed to get self path");
         show_self_path_error();
         return 1;
     };
@@ -44,43 +44,34 @@ pub fn run() -> i32 {
         jvm_options: env::var_os("HMCL_JAVA_OPTS"),
     };
 
-    log_fmt(format_args!(
-        "*** HMCL Launcher {} ***",
-        HMCL_LAUNCHER_VERSION
-    ));
-    log_fmt(format_args!("System Architecture: {}", arch.display_name()));
-    log_fmt(format_args!(
-        "Working directory: {}",
-        options.workdir.display()
-    ));
-    log_fmt(format_args!(
+    log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
+    log!("System Architecture: {}", arch.display_name());
+    log!("Working directory: {}", options.workdir.display());
+    log!(
         "Exe File: {}\\{}",
         options.workdir.display(),
         options.jar_path.display()
-    ));
+    );
     if let Some(jvm_options) = options.jvm_options.as_ref() {
-        log_fmt(format_args!("JVM Options: {}", jvm_options.display()));
+        log!("JVM Options: {}", jvm_options.display());
     }
 
     // Search order intentionally matches the original launcher so bundled and
     // HMCL-managed runtimes win before wider system discovery.
     if let Some(hmcl_java_home) = env_path("HMCL_JAVA_HOME") {
-        log_fmt(format_args!("HMCL_JAVA_HOME: {}", hmcl_java_home.display()));
+        log!("HMCL_JAVA_HOME: {}", hmcl_java_home.display());
         let java = hmcl_java_home.join("bin").join(java_executable_name);
         if is_regular_file(&java) {
             if launch_jvm(&java, &options) {
                 return 0;
             }
         } else {
-            log_fmt(format_args!(
-                "Invalid HMCL_JAVA_HOME: {}",
-                hmcl_java_home.display()
-            ));
+            log!("Invalid HMCL_JAVA_HOME: {}", hmcl_java_home.display());
         }
         show_invalid_java_home();
         return 1;
     } else {
-        log_verbose_fmt(format_args!("HMCL_JAVA_HOME: Not Found"));
+        verbose!("HMCL_JAVA_HOME: Not Found");
     }
 
     let bundled_jre = options
@@ -89,19 +80,19 @@ pub fn run() -> i32 {
         .join("bin")
         .join(java_executable_name);
     if is_regular_file(&bundled_jre) {
-        log_fmt(format_args!("Bundled JRE: {}", bundled_jre.display()));
+        log!("Bundled JRE: {}", bundled_jre.display());
         if launch_jvm(&bundled_jre, &options) {
             return 0;
         }
     } else {
-        log_verbose_fmt(format_args!("Bundled JRE: Not Found"));
+        verbose!("Bundled JRE: Not Found");
     }
 
     let java_home = env_path("JAVA_HOME");
     if let Some(java_home) = &java_home {
-        log_fmt(format_args!("JAVA_HOME: {}", java_home.display()));
+        log!("JAVA_HOME: {}", java_home.display());
     } else {
-        log_verbose_fmt(format_args!("JAVA_HOME: Not Found"));
+        verbose!("JAVA_HOME: Not Found");
     }
 
     let mut java_runtimes = JavaList::new();
@@ -113,16 +104,16 @@ pub fn run() -> i32 {
     );
 
     if let Some(java_home) = java_home {
-        log_verbose_fmt(format_args!("Checking JAVA_HOME"));
+        verbose!("Checking JAVA_HOME");
         let java = java_home.join("bin").join(java_executable_name);
         if is_regular_file(&java) {
             java_runtimes.try_add_existing(java);
         } else {
-            log_fmt(format_args!(
+            log!(
                 "JAVA_HOME is set to {}, but the Java executable {} does not exist",
                 java_home.display(),
                 java.display()
-            ));
+            );
         }
     }
 
@@ -135,10 +126,10 @@ pub fn run() -> i32 {
     }
 
     if let Some(path) = env::var_os("PATH") {
-        log_verbose_fmt(format_args!("Searching in PATH"));
+        verbose!("Searching in PATH");
         search_java_in_path(&mut java_runtimes, &path, java_executable_name);
     } else {
-        log_fmt(format_args!("PATH: Not Found"));
+        log!("PATH: Not Found");
     }
 
     let program_files = match arch {
@@ -148,19 +139,19 @@ pub fn run() -> i32 {
     if let Some(program_files) = program_files {
         search_java_in_program_files(&mut java_runtimes, &program_files, java_executable_name);
     } else {
-        log_fmt(format_args!("Failed to obtain the path to Program Files"));
+        log!("Failed to obtain the path to Program Files");
     }
 
     search_java_in_registry(&mut java_runtimes, java_executable_name);
 
     if java_runtimes.runtimes.is_empty() {
-        log_fmt(format_args!("No Java runtime found."));
+        log!("No Java runtime found.");
     } else {
         java_runtimes.sort_by_version();
 
         // Emit the full runtime list only in verbose mode because it can be
         // fairly noisy on machines with several JDKs installed.
-        if debug::verbose_output() {
+        if is_verbose() {
             let mut message = String::from("Found Java runtimes:");
             for item in &java_runtimes.runtimes {
                 let _ = write!(
@@ -170,7 +161,7 @@ pub fn run() -> i32 {
                     item.version
                 );
             }
-            log_fmt(format_args!("{message}"));
+            log!("{message}");
         }
 
         for runtime in java_runtimes.runtimes.iter().rev() {

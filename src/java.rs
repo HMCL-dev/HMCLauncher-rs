@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
-use crate::debug::log_verbose_fmt;
+use crate::debug::verbose;
 use crate::platform::is_regular_file;
 use crate::win32::java::{java_from_path_entry, read_java_version};
 
@@ -79,22 +79,17 @@ impl JavaList {
             .iter()
             .any(|item| item.executable_path.as_os_str() == java_executable.as_os_str())
         {
-            log_verbose_fmt(format_args!(
-                "Ignore duplicate Java {}",
-                java_executable.display()
-            ));
+            verbose!("Ignore duplicate Java {}", java_executable.display());
             return;
         }
 
         let version = read_java_version(&java_executable);
         let acceptable = version.is_acceptable();
         let ignored = if acceptable { "" } else { ", Ignored" };
-        log_verbose_fmt(format_args!(
-            "Found Java {}, Version {}{}",
-            java_executable.display(),
-            version,
-            ignored
-        ));
+        verbose!(
+            "Found Java {}, Version {version}{ignored}",
+            java_executable.display()
+        );
 
         if acceptable {
             self.runtimes.push(JavaRuntime {
@@ -117,10 +112,7 @@ pub(crate) fn search_java_in_dir(
     basedir: &Path,
     java_executable_name: &str,
 ) {
-    log_verbose_fmt(format_args!(
-        "Searching in directory: {}",
-        basedir.display()
-    ));
+    verbose!("Searching in directory: {}", basedir.display());
     if let Ok(entries) = fs::read_dir(basedir) {
         for entry in entries.flatten() {
             result.try_add(entry.path().join("bin").join(java_executable_name));
@@ -132,7 +124,7 @@ pub(crate) fn search_java_in_dir(
 pub(crate) fn search_java_in_path(result: &mut JavaList, path: &OsStr, java_executable_name: &str) {
     for entry in env::split_paths(path) {
         if let Some(executable) = java_from_path_entry(&entry, java_executable_name) {
-            log_verbose_fmt(format_args!("Checking {}", executable.display()));
+            verbose!("Checking {}", executable.display());
             result.try_add(executable);
         }
     }

@@ -17,7 +17,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::core::w;
 
 use super::wide::wide_null;
-use crate::debug::{log_fmt, log_verbose_fmt};
+use crate::debug::{log, verbose};
 use crate::java::{JavaList, JavaOptions, JavaVersion, search_java_in_dir};
 
 /// Read the PE version resource from a Java executable.
@@ -99,20 +99,20 @@ pub(crate) fn launch_jvm(java_executable_path: &Path, options: &JavaOptions) -> 
     };
 
     if result != 0 {
-        log_fmt(format_args!(
+        log!(
             "Successfully launched HMCL with {}",
             java_executable_path.display()
-        ));
+        );
         unsafe {
             CloseHandle(process_info.hProcess);
             CloseHandle(process_info.hThread);
         }
         true
     } else {
-        log_fmt(format_args!(
+        log!(
             "Failed to launch HMCL with {}",
             java_executable_path.display()
-        ));
+        );
         false
     }
 }
@@ -125,9 +125,7 @@ pub(crate) fn search_java_in_registry(result: &mut JavaList, java_executable_nam
 
 /// Enumerate Java installations registered under a specific JavaSoft key.
 fn search_java_in_registry_key(result: &mut JavaList, sub_key: &str, java_executable_name: &str) {
-    log_verbose_fmt(format_args!(
-        "Searching in registry key: HKEY_LOCAL_MACHINE\\{sub_key}"
-    ));
+    verbose!("Searching in registry key: HKEY_LOCAL_MACHINE\\{sub_key}");
     let Some(sub_key) = wide_null(OsStr::new(sub_key)) else {
         return;
     };
@@ -275,7 +273,7 @@ pub(crate) fn java_from_path_entry(entry: &Path, java_executable_name: &str) -> 
         .windows(ORACLE_JAVA.len())
         .any(|part| part == ORACLE_JAVA)
     {
-        log_verbose_fmt(format_args!("Ignore Oracle Java {}", executable.display()));
+        verbose!("Ignore Oracle Java {}", executable.display());
         return None;
     }
     Some(executable)

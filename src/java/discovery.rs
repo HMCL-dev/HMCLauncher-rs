@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use super::{JavaRuntime, JavaSource};
-use crate::debug::log;
 use crate::platform::{Arch, Platform, env_path, is_regular_file};
 use crate::win32::visit_subkey_strings;
 
@@ -18,36 +17,22 @@ pub(crate) fn find_java_runtimes(
 ) -> Vec<JavaRuntime> {
     let mut java_runtimes = Vec::new();
     if let Some(hmcl_java_home) = hmcl_java_home {
-        log!("HMCL_JAVA_HOME: {}", hmcl_java_home.display());
         let java = hmcl_java_home.join("bin").join(java_executable_name);
         if is_regular_file(&java) {
             java_runtimes.push(JavaRuntime::from_executable(java, JavaSource::HmclJavaHome));
-        } else {
-            log!("Invalid HMCL_JAVA_HOME: {}", hmcl_java_home.display());
         }
         return java_runtimes;
     }
-    log!("HMCL_JAVA_HOME: Not Found");
 
     let bundled_jre = workdir
         .join(platform.arch.bundled_jre_dir())
         .join("bin")
         .join(java_executable_name);
     if is_regular_file(&bundled_jre) {
-        log!("Bundled JRE: {}", bundled_jre.display());
         java_runtimes.push(JavaRuntime::from_executable(
             bundled_jre,
             JavaSource::Bundled,
         ));
-    } else {
-        log!("Bundled JRE: Not Found");
-    }
-
-    let java_home = env_path("JAVA_HOME");
-    if let Some(java_home) = &java_home {
-        log!("JAVA_HOME: {}", java_home.display());
-    } else {
-        log!("JAVA_HOME: Not Found");
     }
 
     let first_discovered = java_runtimes.len();
@@ -61,17 +46,12 @@ pub(crate) fn find_java_runtimes(
         JavaSource::LauncherManagedDirectory,
     );
 
-    if let Some(java_home) = java_home {
-        let java = java_home.join("bin").join(java_executable_name);
-        if is_regular_file(&java) {
-            try_add_existing_java(&mut java_runtimes, java, JavaSource::JavaHome);
-        } else {
-            log!(
-                "JAVA_HOME is set to {}, but the Java executable {} does not exist",
-                java_home.display(),
-                java.display()
-            );
-        }
+    if let Some(java_home) = env_path("JAVA_HOME") {
+        try_add_java(
+            &mut java_runtimes,
+            java_home.join("bin").join(java_executable_name),
+            JavaSource::JavaHome,
+        );
     }
 
     if let Some(app_data) = env_path("APPDATA") {
@@ -85,8 +65,6 @@ pub(crate) fn find_java_runtimes(
 
     if let Some(path) = env::var_os("PATH") {
         search_java_in_path(&mut java_runtimes, &path, java_executable_name);
-    } else {
-        log!("PATH: Not Found");
     }
 
     search_installed_java(&mut java_runtimes, platform.arch, java_executable_name);
@@ -100,30 +78,16 @@ pub(crate) fn find_java_runtimes(
 
 /// Add a discovered executable if it is a regular file with an acceptable version.
 fn try_add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
-    if is_regular_file(&executable) {
-        try_add_existing_java(runtimes, executable, source);
-    }
-}
-
-fn try_add_existing_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
-    if runtimes
-        .iter()
-        .any(|item| item.executable_path.as_os_str() == executable.as_os_str())
+    if !is_regular_file(&executable)
+        || runtimes
+            .iter()
+            .any(|item| item.executable_path.as_os_str() == executable.as_os_str())
     {
-        log!("Ignore duplicate Java {}", executable.display());
         return;
     }
 
     let runtime = JavaRuntime::from_executable(executable, source);
-    let acceptable = runtime.version.is_acceptable();
-    let ignored = if acceptable { "" } else { ", Ignored" };
-    log!(
-        "Found Java {}, Version {}{ignored}",
-        runtime.executable_path.display(),
-        runtime.version
-    );
-
-    if acceptable {
+    if runtime.version.is_acceptable() {
         runtimes.push(runtime);
     }
 }
@@ -174,7 +138,6 @@ fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr, java_executa
             .windows(ORACLE_JAVA.len())
             .any(|part| part == ORACLE_JAVA)
         {
-            log!("Ignore Oracle Java {}", executable.display());
             continue;
         }
         try_add_java(result, executable, JavaSource::Path);
@@ -205,8 +168,6 @@ fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executa
                 JavaSource::ProgramFiles,
             );
         }
-    } else {
-        log!("Failed to obtain the path to Program Files");
     }
 
     for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {

@@ -7,7 +7,7 @@ use crate::HMCL_LAUNCHER_VERSION;
 use crate::debug::{is_verbose, log, set_verbose_output, verbose};
 use crate::java::{JavaList, JavaOptions, launch_jvm, search_java_in_dir, search_java_in_path};
 use crate::messages;
-use crate::platform::{Arch, get_self_path, is_regular_file, ui};
+use crate::platform::{Arch, is_regular_file, ui};
 use crate::win32::console::Console;
 use crate::win32::java::{search_java_in_program_files, search_java_in_registry};
 
@@ -39,26 +39,23 @@ pub fn run() -> i32 {
 
     let arch = Arch::current();
 
-    let Some(self_path) = get_self_path() else {
+    let self_path = env::current_exe().unwrap_or_default();
+    let (Some(workdir), Some(file_name)) = (self_path.parent(), self_path.file_name()) else {
         log!("Failed to get self path");
         ui::show_error(messages::current().self_path_error);
         return 1;
     };
 
     let options = JavaOptions {
-        workdir: self_path.workdir,
-        jar_path: self_path.jar_path,
+        workdir,
+        jar_path: Path::new(file_name),
         jvm_options: env::var_os("HMCL_JAVA_OPTS"),
     };
 
     log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
     log!("System Architecture: {}", arch.display_name());
     log!("Working directory: {}", options.workdir.display());
-    log!(
-        "Exe File: {}\\{}",
-        options.workdir.display(),
-        options.jar_path.display()
-    );
+    log!("EXE File: {}", self_path.display());
     if let Some(jvm_options) = options.jvm_options.as_ref() {
         log!("JVM Options: {}", jvm_options.display());
     }

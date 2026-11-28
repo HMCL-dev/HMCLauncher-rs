@@ -10,14 +10,14 @@ use crate::platform::process::{self, Argument};
 use crate::win32::java::{java_from_path_entry, read_java_version};
 
 /// Collect the filesystem and JVM options needed to launch HMCL.
-pub struct JavaOptions {
-    pub workdir: PathBuf,
-    pub jar_path: PathBuf,
+pub struct JavaOptions<'a> {
+    pub workdir: &'a Path,
+    pub jar_path: &'a Path,
     pub jvm_options: Option<OsString>,
 }
 
 /// Start HMCL in a new JVM and report whether the process was created.
-pub(crate) fn launch_jvm(java_executable: &Path, options: &JavaOptions) -> bool {
+pub(crate) fn launch_jvm(java_executable: &Path, options: &JavaOptions<'_>) -> bool {
     const DEFAULT_JVM_OPTIONS: &str = "-Xmx1G -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=15";
     let jvm_options = options
         .jvm_options
@@ -26,9 +26,9 @@ pub(crate) fn launch_jvm(java_executable: &Path, options: &JavaOptions) -> bool 
     let arguments = [
         Argument::Raw(jvm_options),
         Argument::Raw(OsStr::new("-jar")),
-        Argument::File(&options.jar_path),
+        Argument::File(options.jar_path),
     ];
-    let launched = process::spawn(java_executable, &arguments, &options.workdir);
+    let launched = process::spawn(java_executable, &arguments, options.workdir);
     if launched {
         log!(
             "Successfully launched HMCL with {}",

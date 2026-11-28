@@ -5,12 +5,12 @@ compile_error!("This crate only works on Windows");
 
 #[cfg(windows)]
 mod debug;
-mod i18n;
 #[cfg(windows)]
 mod java;
 #[cfg(windows)]
 mod launcher;
 pub mod locale;
+mod messages;
 pub mod platform;
 #[cfg(windows)]
 mod win32;

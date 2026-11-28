@@ -28,7 +28,7 @@ pub(crate) const ZH_HANT: Messages = Messages {
     download_java_prompt: "按一下「確定」即可開始下載 Java。\n安裝完成後，請重新啟動 HMCL。",
 };
 
-pub(crate) fn messages() -> &'static Messages {
+pub(crate) fn current() -> &'static Messages {
     select_messages(&Locale::preferred())
 }
 

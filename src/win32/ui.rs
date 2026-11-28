@@ -6,7 +6,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::wide::wide_null;
-use crate::i18n::messages;
+use crate::messages;
 use crate::platform::Arch;
 
 fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
@@ -17,15 +17,15 @@ fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 }
 
 pub(crate) fn show_self_path_error() {
-    message_box(messages().self_path_error, MB_OK | MB_ICONERROR);
+    message_box(messages::current().self_path_error, MB_OK | MB_ICONERROR);
 }
 
 pub(crate) fn show_invalid_java_home() {
-    message_box(messages().invalid_java_home, MB_OK | MB_ICONERROR);
+    message_box(messages::current().invalid_java_home, MB_OK | MB_ICONERROR);
 }
 
 pub(crate) fn offer_java_download(arch: Arch) {
-    let messages = messages();
+    let messages = messages::current();
     let text = format!(
         "{}\n{}",
         messages.java_required, messages.download_java_prompt

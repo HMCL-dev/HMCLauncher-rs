@@ -6,14 +6,8 @@ use std::{env, fs};
 
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
 use crate::debug::log;
-use crate::platform::{Platform, env_path, is_regular_file};
-
-#[cfg(windows)]
-mod windows;
-
-use self::windows::{
-    java_from_path_entry, read_java_version, search_installed_java, search_user_managed_java,
-};
+use crate::platform::{Arch, Platform, env_path, is_regular_file};
+use crate::win32::{read_file_version, visit_subkey_strings};
 
 /// Collect the filesystem and JVM options needed to launch HMCL.
 pub struct JavaOptions<'a> {
@@ -118,9 +112,16 @@ pub struct JavaRuntime {
 impl JavaRuntime {
     /// Read the version metadata for an existing Java executable.
     fn from_executable(executable_path: PathBuf, source: JavaSource) -> Self {
+        let [major, minor, build, revision] =
+            read_file_version(&executable_path).unwrap_or_default();
         Self {
             source,
-            version: read_java_version(&executable_path),
+            version: JavaVersion {
+                major,
+                minor,
+                build,
+                revision,
+            },
             executable_path,
         }
     }
@@ -175,13 +176,79 @@ fn search_java_in_dir(
     }
 }
 
-/// Probe each PATH entry for a Java executable.
+fn trim_path_entry(entry: &OsStr) -> &Path {
+    let text = entry.to_string_lossy();
+    let rest = text.trim_start();
+    let leading = text.len() - rest.len();
+    let trailing = rest.len() - rest.trim_end().len();
+    let bytes = entry.as_encoded_bytes();
+    // Whitespace is valid UTF-8. Both boundaries lie in the original encoding,
+    // even when the intervening path contains unpaired surrogates.
+    let trimmed =
+        unsafe { OsStr::from_encoded_bytes_unchecked(&bytes[leading..bytes.len() - trailing]) };
+    Path::new(trimmed)
+}
+
+/// Probe nonempty PATH entries outside Oracle's shared shim directory.
 fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr, java_executable_name: &str) {
+    const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
     for entry in env::split_paths(path) {
-        if let Some(executable) = java_from_path_entry(&entry, java_executable_name) {
-            log!("Checking {}", executable.display());
-            try_add_java(result, executable, JavaSource::Path);
+        let directory = trim_path_entry(entry.as_os_str());
+        if directory.as_os_str().is_empty() {
+            continue;
         }
+        let executable = directory.join(java_executable_name);
+        if executable
+            .as_os_str()
+            .as_encoded_bytes()
+            .windows(ORACLE_JAVA.len())
+            .any(|part| part == ORACLE_JAVA)
+        {
+            log!("Ignore Oracle Java {}", executable.display());
+            continue;
+        }
+        log!("Checking {}", executable.display());
+        try_add_java(result, executable, JavaSource::Path);
+    }
+}
+
+fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executable_name: &str) {
+    const VENDORS: [&str; 7] = [
+        "Java",
+        "Microsoft",
+        "BellSoft",
+        "Zulu",
+        "Eclipse Foundation",
+        "AdoptOpenJDK",
+        "Semeru",
+    ];
+
+    let program_files = match arch {
+        Arch::X86 => env_path("ProgramFiles"),
+        Arch::X86_64 | Arch::ARM64 => env_path("ProgramW6432"),
+    };
+    if let Some(program_files) = program_files {
+        for vendor in VENDORS {
+            search_java_in_dir(
+                result,
+                &program_files.join(vendor),
+                java_executable_name,
+                JavaSource::ProgramFiles,
+            );
+        }
+    } else {
+        log!("Failed to obtain the path to Program Files");
+    }
+
+    for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {
+        log!("Searching in registry key: HKEY_LOCAL_MACHINE\\{key}");
+        visit_subkey_strings(key, "JavaHome", |home| {
+            try_add_java(
+                result,
+                PathBuf::from(home).join("bin").join(java_executable_name),
+                JavaSource::Registry,
+            );
+        });
     }
 }
 
@@ -253,7 +320,14 @@ pub(crate) fn find_java_runtimes(
         }
     }
 
-    search_user_managed_java(&mut java_runtimes, &managed_java_dir, java_executable_name);
+    if let Some(app_data) = env_path("APPDATA") {
+        search_java_in_dir(
+            &mut java_runtimes,
+            &app_data.join(&managed_java_dir),
+            java_executable_name,
+            JavaSource::AppDataManagedDirectory,
+        );
+    }
 
     if let Some(path) = env::var_os("PATH") {
         log!("Searching in PATH");
@@ -269,4 +343,20 @@ pub(crate) fn find_java_runtimes(
     discovered.reverse();
 
     java_runtimes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::ffi::OsStringExt;
+
+    #[test]
+    fn trim_path_entry_preserves_unpaired_surrogates() {
+        let entry = OsString::from_wide(&[0x3000, 0xD800, 0x20]);
+        assert_eq!(
+            trim_path_entry(&entry).as_os_str(),
+            OsString::from_wide(&[0xD800])
+        );
+        assert_eq!(trim_path_entry(OsStr::new("  ")), Path::new(""));
+    }
 }

@@ -36,15 +36,17 @@ pub(crate) fn find_java_runtimes(
     }
 
     let first_discovered = java_runtimes.len();
-    let managed_java_dir = Path::new(".hmcl")
-        .join("java")
-        .join(platform.hmcl_java_dir());
-    search_java_in_dir(
-        &mut java_runtimes,
-        &workdir.join(&managed_java_dir),
-        java_executable_name,
-        JavaSource::LauncherManagedDirectory,
-    );
+    let managed_java_dir = platform
+        .hmcl_java_dir()
+        .map(|name| Path::new(".hmcl").join("java").join(name));
+    if let Some(dir) = &managed_java_dir {
+        search_java_in_dir(
+            &mut java_runtimes,
+            &workdir.join(dir),
+            java_executable_name,
+            JavaSource::LauncherManagedDirectory,
+        );
+    }
 
     if let Some(java_home) = env_path("JAVA_HOME") {
         try_add_java(
@@ -54,10 +56,12 @@ pub(crate) fn find_java_runtimes(
         );
     }
 
-    if let Some(app_data) = env_path("APPDATA") {
+    if let Some(dir) = managed_java_dir
+        && let Some(app_data) = env_path("APPDATA")
+    {
         search_java_in_dir(
             &mut java_runtimes,
-            &app_data.join(&managed_java_dir),
+            &app_data.join(dir),
             java_executable_name,
             JavaSource::AppDataManagedDirectory,
         );
@@ -158,6 +162,7 @@ fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executa
     let program_files = match arch {
         Arch::X86 => env_path("ProgramFiles"),
         Arch::X86_64 | Arch::ARM64 => env_path("ProgramW6432"),
+        _ => None,
     };
     if let Some(program_files) = program_files {
         for vendor in VENDORS {

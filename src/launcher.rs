@@ -11,8 +11,12 @@ use crate::win32;
 
 fn offer_java_download(platform: Platform) {
     let messages = messages::current();
+    let Some(url) = platform.download_link() else {
+        win32::show_error(messages.install_java_manually);
+        return;
+    };
     if win32::confirm(messages.download_java_prompt) {
-        win32::open_url(platform.download_link());
+        win32::open_url(url);
     }
 }
 

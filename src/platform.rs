@@ -39,7 +39,11 @@ impl OS {
 pub enum Arch {
     X86,
     X86_64,
+    ARM32,
     ARM64,
+    RISCV64,
+    LOONGARCH64,
+    MIPS64EL,
 }
 
 impl Arch {
@@ -57,7 +61,11 @@ impl Arch {
         cfg_select! {
             target_arch = "x86" => Self::X86,
             target_arch = "x86_64" => Self::X86_64,
+            target_arch = "arm" => Self::ARM32,
             target_arch = "aarch64" => Self::ARM64,
+            target_arch = "riscv64" => Self::RISCV64,
+            target_arch = "loongarch64" => Self::LOONGARCH64,
+            all(target_arch = "mips64", target_endian = "little") => Self::MIPS64EL,
             _ => compile_error!("Unsupported launcher target architecture"),
         }
     }
@@ -66,7 +74,11 @@ impl Arch {
         match self {
             Self::X86 => "jre-x86",
             Self::X86_64 => "jre-x64",
+            Self::ARM32 => "jre-arm32",
             Self::ARM64 => "jre-arm64",
+            Self::RISCV64 => "jre-riscv64",
+            Self::LOONGARCH64 => "jre-loongarch64",
+            Self::MIPS64EL => "jre-mips64el",
         }
     }
 
@@ -74,7 +86,11 @@ impl Arch {
         match self {
             Self::X86 => "x86",
             Self::X86_64 => "x86-64",
+            Self::ARM32 => "arm32",
             Self::ARM64 => "arm64",
+            Self::RISCV64 => "riscv64",
+            Self::LOONGARCH64 => "loongarch64",
+            Self::MIPS64EL => "mips64el",
         }
     }
 }
@@ -105,21 +121,49 @@ impl Platform {
         }
     }
 
-    /// Return the HMCL-managed runtime directory name for this platform.
-    pub const fn hmcl_java_dir(self) -> &'static str {
+    /// Return the HMCL-managed runtime directory name, if available for this platform.
+    pub const fn hmcl_java_dir(self) -> Option<&'static str> {
         match (self.os, self.arch) {
-            (OS::Windows, Arch::X86) => "windows-x86",
-            (OS::Windows, Arch::X86_64) => "windows-x86_64",
-            (OS::Windows, Arch::ARM64) => "windows-arm64",
+            (OS::Windows, Arch::X86) => Some("windows-x86"),
+            (OS::Windows, Arch::X86_64) => Some("windows-x86_64"),
+            (OS::Windows, Arch::ARM64) => Some("windows-arm64"),
+            _ => None,
         }
     }
 
-    /// Return the HMCL download page for this platform.
-    pub const fn download_link(self) -> &'static str {
+    /// Return the HMCL download page, if available for this platform.
+    pub const fn download_link(self) -> Option<&'static str> {
         match (self.os, self.arch) {
-            (OS::Windows, Arch::X86) => "https://docs.hmcl.net/downloads/windows/x86.html",
-            (OS::Windows, Arch::X86_64) => "https://docs.hmcl.net/downloads/windows/x86_64.html",
-            (OS::Windows, Arch::ARM64) => "https://docs.hmcl.net/downloads/windows/arm64.html",
+            (OS::Windows, Arch::X86) => Some("https://docs.hmcl.net/downloads/windows/x86.html"),
+            (OS::Windows, Arch::X86_64) => {
+                Some("https://docs.hmcl.net/downloads/windows/x86_64.html")
+            }
+            (OS::Windows, Arch::ARM64) => {
+                Some("https://docs.hmcl.net/downloads/windows/arm64.html")
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arch, OS, Platform};
+
+    #[test]
+    fn windows_architectures_without_hmcl_resources_return_none() {
+        for arch in [
+            Arch::ARM32,
+            Arch::RISCV64,
+            Arch::LOONGARCH64,
+            Arch::MIPS64EL,
+        ] {
+            let platform = Platform {
+                os: OS::Windows,
+                arch,
+            };
+            assert_eq!(platform.hmcl_java_dir(), None);
+            assert_eq!(platform.download_link(), None);
         }
     }
 }

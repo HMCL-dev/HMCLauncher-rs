@@ -15,7 +15,7 @@ impl Locale {
     /// An empty list means the platform supplied no usable preference.
     pub fn preferred() -> Vec<Self> {
         cfg_select! {
-            windows => crate::win32::preferred_ui_languages()
+            windows => preferred_ui_languages()
                 .filter_map(Self::parse)
                 .collect(),
             unix => {
@@ -79,6 +79,60 @@ fn alpha_subtag(value: &str, length: usize) -> bool {
     value.len() == length && value.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
+/// Yield the user's UI language names in preference order, or none on failure.
+#[cfg(windows)]
+fn preferred_ui_languages() -> impl Iterator<Item = String> {
+    use std::ptr;
+    use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, GetLastError};
+    use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+
+    let mut count = 0;
+    let mut buffer = Vec::new();
+    loop {
+        let mut size = 0;
+        if unsafe {
+            GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, ptr::null_mut(), &mut size)
+        } == 0
+            || size == 0
+        {
+            break;
+        }
+
+        buffer.resize(size as usize, 0);
+        if unsafe {
+            GetUserPreferredUILanguages(
+                MUI_LANGUAGE_NAME,
+                &mut count,
+                buffer.as_mut_ptr(),
+                &mut size,
+            )
+        } != 0
+        {
+            buffer.truncate(size as usize);
+            return decode_ui_languages(buffer);
+        }
+        if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
+            break;
+        }
+    }
+    decode_ui_languages(Vec::new())
+}
+
+/// Decode names up to the first empty entry, skipping malformed UTF-16.
+#[cfg(windows)]
+fn decode_ui_languages(buffer: Vec<u16>) -> impl Iterator<Item = String> {
+    let mut offset = 0;
+    std::iter::from_fn(move || {
+        let tag = buffer.get(offset..)?.split(|&unit| unit == 0).next()?;
+        if tag.is_empty() {
+            return None;
+        }
+        offset += tag.len() + 1;
+        Some(String::from_utf16(tag))
+    })
+    .filter_map(Result::ok)
+}
+
 /// Read gettext language preferences followed by the active POSIX message locale.
 #[cfg(unix)]
 fn unix_ui_locales(locale: Option<&str>, languages: Option<&str>) -> Vec<Locale> {
@@ -103,6 +157,21 @@ fn unix_ui_locales(locale: Option<&str>, languages: Option<&str>) -> Vec<Locale>
 #[cfg(test)]
 mod tests {
     use super::Locale;
+
+    /// Invalid UTF-16 is skipped without disturbing preference order or reading past the terminator.
+    #[cfg(windows)]
+    #[test]
+    fn decodes_ui_languages_in_order_until_the_terminator() {
+        use super::decode_ui_languages;
+
+        let mut buffer: Vec<_> = "zh-TW\0!\0en-CA-".encode_utf16().collect();
+        buffer.extend([0xD800, 0]);
+        buffer.extend("en-US\0zh-CN\0\0fr-FR\0".encode_utf16());
+        let mut languages = decode_ui_languages(buffer);
+        assert!(languages.by_ref().eq(["zh-TW", "!", "en-US", "zh-CN"]));
+        assert_eq!(languages.next(), None);
+        assert_eq!(decode_ui_languages(Vec::new()).next(), None);
+    }
 
     /// GNU preferences precede the normalized POSIX locale, except in the C locale.
     #[cfg(unix)]

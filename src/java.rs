@@ -103,19 +103,9 @@ impl JavaRuntime {
         };
         #[cfg(windows)]
         {
-            use crate::win32::{read_executable_arch, read_file_version};
-
-            if let Some([major, minor, build, revision]) =
-                read_file_version(&runtime.executable_path)
-            {
-                runtime.version = JavaVersion {
-                    major,
-                    minor,
-                    build,
-                    revision,
-                };
-            }
-            runtime.arch = read_executable_arch(&runtime.executable_path);
+            runtime.version =
+                JavaVersion::from_windows_executable(&runtime.executable_path).unwrap_or_default();
+            runtime.arch = crate::platform::read_executable_arch(&runtime.executable_path);
         }
         if cfg!(unix)
             && let Some(release) = read_release(&runtime.executable_path)

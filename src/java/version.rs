@@ -6,13 +6,13 @@ use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct JavaVersion {
     /// Java major version. Zero denotes an unknown version in diagnostics.
-    pub(super) major: u16,
+    major: u16,
     /// Second component of the executable's file version.
-    pub(super) minor: u16,
+    minor: u16,
     /// Third component of the executable's file version.
-    pub(super) build: u16,
+    build: u16,
     /// Fourth component of the executable's file version.
-    pub(super) revision: u16,
+    revision: u16,
 }
 
 impl JavaVersion {
@@ -27,18 +27,64 @@ impl JavaVersion {
                 *component = number;
             }
         }
-        let [major, minor, build, revision] = components;
-        Some(Self {
-            major,
-            minor,
-            build,
-            revision,
-        })
+        Some(components.into())
+    }
+
+    /// Read the four-part file version stored in a Windows executable's version resource.
+    #[cfg(windows)]
+    pub(super) fn from_windows_executable(path: &std::path::Path) -> Option<Self> {
+        use std::ptr;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+        };
+        use windows_sys::core::w;
+
+        let path = crate::win32::wide_null(path.as_os_str())?;
+        let size = unsafe { GetFileVersionInfoSizeW(path.as_ptr(), ptr::null_mut()) };
+        if size == 0 {
+            return None;
+        }
+
+        let mut data = vec![0u8; size as usize];
+        let result =
+            unsafe { GetFileVersionInfoW(path.as_ptr(), 0, size, data.as_mut_ptr().cast()) };
+        if result == 0 {
+            return None;
+        }
+
+        let mut info_ptr = ptr::null_mut();
+        let mut info_len = 0u32;
+        let result =
+            unsafe { VerQueryValueW(data.as_ptr().cast(), w!("\\"), &mut info_ptr, &mut info_len) };
+        if result == 0 || info_ptr.is_null() || info_len < size_of::<VS_FIXEDFILEINFO>() as u32 {
+            return None;
+        }
+
+        // The root value points into the live resource buffer and its reported length covers the struct.
+        let info = unsafe { info_ptr.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
+        Some(Self::from([
+            (info.dwFileVersionMS >> 16) as u16,
+            info.dwFileVersionMS as u16,
+            (info.dwFileVersionLS >> 16) as u16,
+            info.dwFileVersionLS as u16,
+        ]))
     }
 
     /// Check whether the discovered runtime meets HMCL's minimum Java level.
     pub(crate) fn is_acceptable(self) -> bool {
         self.major >= HMCL_EXPECTED_JAVA_MAJOR_VERSION
+    }
+}
+
+impl From<[u16; 4]> for JavaVersion {
+    /// Construct a version from its major, minor, build and revision components.
+    fn from([major, minor, build, revision]: [u16; 4]) -> Self {
+        Self {
+            major,
+            minor,
+            build,
+            revision,
+        }
     }
 }
 

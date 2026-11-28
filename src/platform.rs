@@ -1,5 +1,8 @@
 use std::{env, path::PathBuf};
 
+#[cfg(windows)]
+pub(crate) use windows::read_executable_arch;
+
 /// Return true for a regular file whose final path component is not a reparse point.
 #[cfg(windows)]
 pub fn is_regular_file(path: &std::path::Path) -> bool {
@@ -79,7 +82,7 @@ impl Arch {
     /// Return the native host architecture, falling back to [`Self::target`] if unknown.
     pub fn current() -> Self {
         cfg_select! {
-            windows => crate::win32::detect_native_arch(),
+            windows => windows::detect_native_arch(),
             _ => Self::target(),
         }
     }
@@ -171,6 +174,148 @@ impl Arch {
                 Self::MIPS64EL => return None,
             }),
             target_os = "freebsd" => None,
+        }
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::Arch;
+    use std::fs::File;
+    use std::io::{Read, Seek, SeekFrom};
+    use std::path::Path;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE;
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    use windows_sys::core::{s, w};
+
+    /// Map a Windows machine identifier to a known launcher architecture.
+    const fn arch_from_machine(machine: IMAGE_FILE_MACHINE) -> Option<Arch> {
+        use windows_sys::Win32::System::SystemInformation::{
+            IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM, IMAGE_FILE_MACHINE_ARM64,
+            IMAGE_FILE_MACHINE_ARMNT, IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_THUMB,
+        };
+
+        const IMAGE_FILE_MACHINE_RISCV64: IMAGE_FILE_MACHINE = 0x5064;
+        const IMAGE_FILE_MACHINE_LOONGARCH64: IMAGE_FILE_MACHINE = 0x6264;
+
+        match machine {
+            IMAGE_FILE_MACHINE_I386 => Some(Arch::X86),
+            IMAGE_FILE_MACHINE_AMD64 => Some(Arch::X86_64),
+            IMAGE_FILE_MACHINE_ARM | IMAGE_FILE_MACHINE_ARMNT | IMAGE_FILE_MACHINE_THUMB => {
+                Some(Arch::ARM32)
+            }
+            IMAGE_FILE_MACHINE_ARM64 => Some(Arch::ARM64),
+            IMAGE_FILE_MACHINE_RISCV64 => Some(Arch::RISCV64),
+            IMAGE_FILE_MACHINE_LOONGARCH64 => Some(Arch::LOONGARCH64),
+            _ => None,
+        }
+    }
+
+    /// Return the native Windows architecture, falling back to the build target if unrecognized.
+    pub(super) fn detect_native_arch() -> Arch {
+        use windows_sys::Win32::System::SystemInformation::{
+            GetNativeSystemInfo, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64,
+            SYSTEM_INFO,
+        };
+
+        // Resolve the newer API at runtime so the same executable loads on Windows 7.
+        'wow64: {
+            /// The ABI of the optional kernel32 export reporting process and native machine types.
+            type IsWow64Process2 = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> i32;
+            let kernel32 = unsafe { GetModuleHandleW(w!("kernel32.dll")) };
+            if kernel32.is_null() {
+                break 'wow64;
+            }
+            let Some(address) = (unsafe { GetProcAddress(kernel32, s!("IsWow64Process2")) }) else {
+                break 'wow64;
+            };
+            // GetProcAddress returned the kernel32 export with the ABI declared above.
+            let query: IsWow64Process2 = unsafe { std::mem::transmute(address) };
+            let mut process_machine = 0;
+            let mut native_machine = 0;
+            if unsafe {
+                query(
+                    GetCurrentProcess(),
+                    &mut process_machine,
+                    &mut native_machine,
+                )
+            } == 0
+            {
+                break 'wow64;
+            }
+            return arch_from_machine(native_machine).unwrap_or_else(Arch::target);
+        }
+
+        let mut info: SYSTEM_INFO = unsafe { std::mem::zeroed() };
+        unsafe { GetNativeSystemInfo(&mut info) };
+        match unsafe { info.Anonymous.Anonymous.wProcessorArchitecture } {
+            PROCESSOR_ARCHITECTURE_AMD64 => Arch::X86_64,
+            PROCESSOR_ARCHITECTURE_ARM64 => Arch::ARM64,
+            _ => Arch::target(),
+        }
+    }
+
+    /// Read the target architecture from an executable's PE header.
+    pub(crate) fn read_executable_arch(path: &Path) -> Option<Arch> {
+        read_pe_arch(File::open(path).ok()?)
+    }
+
+    /// Read the architecture of a PE stream positioned at the start of the image.
+    fn read_pe_arch(mut file: impl Read + Seek) -> Option<Arch> {
+        let mut dos_header = [0; 64];
+        file.read_exact(&mut dos_header).ok()?;
+        if &dos_header[..2] != b"MZ" {
+            return None;
+        }
+        let pe_offset = i32::from_le_bytes(dos_header[0x3c..].try_into().ok()?);
+        if pe_offset < dos_header.len() as i32 {
+            return None;
+        }
+        file.seek(SeekFrom::Start(pe_offset as u64)).ok()?;
+        let mut pe_header = [0; 24];
+        file.read_exact(&mut pe_header).ok()?;
+        if &pe_header[..4] != b"PE\0\0" {
+            return None;
+        }
+        arch_from_machine(u16::from_le_bytes([pe_header[4], pe_header[5]]))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{Arch, read_pe_arch};
+        use std::io::Cursor;
+
+        /// Known machine types need only the headers, while malformed headers yield no architecture.
+        #[test]
+        fn reads_pe_machine_without_version_resources() {
+            let mut image = [0; 0x80 + 24];
+            image[..2].copy_from_slice(b"MZ");
+            image[0x3c..0x40].copy_from_slice(&0x80_i32.to_le_bytes());
+            image[0x80..0x84].copy_from_slice(b"PE\0\0");
+            for (machine, arch) in [
+                (0x014c_u16, Some(Arch::X86)),
+                (0x8664, Some(Arch::X86_64)),
+                (0x01c4, Some(Arch::ARM32)),
+                (0xaa64, Some(Arch::ARM64)),
+                (0x5064, Some(Arch::RISCV64)),
+                (0x6264, Some(Arch::LOONGARCH64)),
+                (0, None),
+            ] {
+                image[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+                assert_eq!(read_pe_arch(Cursor::new(&image)), arch);
+            }
+
+            image[0x84..0x86].copy_from_slice(&0x014c_u16.to_le_bytes());
+            for size in [0, 0x3f, 0x80, 0x85] {
+                assert_eq!(read_pe_arch(Cursor::new(&image[..size])), None);
+            }
+            image[0x80] = 0;
+            assert_eq!(read_pe_arch(Cursor::new(&image)), None);
+            image[0x80] = b'P';
+            image[0] = 0;
+            assert_eq!(read_pe_arch(Cursor::new(&image)), None);
         }
     }
 }

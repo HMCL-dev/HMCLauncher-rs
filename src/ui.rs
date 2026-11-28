@@ -1,9 +1,12 @@
+#[cfg(windows)]
+use windows_sys::Win32::UI::WindowsAndMessaging::{MESSAGEBOX_RESULT, MESSAGEBOX_STYLE};
+
 /// Report a startup error in a dialog or on stderr.
 pub(crate) fn show_error(text: &str) {
     cfg_select! {
         windows => {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK};
-            crate::win32::message_box(text, MB_OK | MB_ICONERROR);
+            message_box(text, MB_OK | MB_ICONERROR);
         }
         unix => {
             use std::env;
@@ -43,14 +46,45 @@ pub(crate) fn offer_java_download(url: Option<&str>) {
     cfg_select! {
         windows => {
             use windows_sys::Win32::UI::WindowsAndMessaging::{IDOK, MB_ICONWARNING, MB_OKCANCEL};
-            let button = crate::win32::message_box(
-                messages.download_java_prompt,
-                MB_OKCANCEL | MB_ICONWARNING,
-            );
+            let button = message_box(messages.download_java_prompt, MB_OKCANCEL | MB_ICONWARNING);
             if button == IDOK {
-                crate::win32::open_url(url);
+                open_url(url);
             }
         }
         unix => show_error(&format!("{}\n{url}", messages.install_java_manually)),
+    }
+}
+
+/// Return the selected button, or zero if the dialog could not be shown.
+#[cfg(windows)]
+fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    use std::ptr;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
+
+    let Some(text) = crate::win32::wide_null(text.as_ref()) else {
+        return 0;
+    };
+    unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), ptr::null(), style) }
+}
+
+/// Ask the Windows shell to open a URL in its registered handler.
+#[cfg(windows)]
+fn open_url(url: &str) {
+    use std::ptr;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW;
+
+    let Some(url) = crate::win32::wide_null(url.as_ref()) else {
+        return;
+    };
+    unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            ptr::null(),
+            url.as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOW,
+        );
     }
 }

@@ -1,10 +1,11 @@
+use core::cmp::Reverse;
 use core::fmt::Write;
 use std::env;
 use std::path::Path;
 
 use crate::HMCL_LAUNCHER_VERSION;
 use crate::debug::log;
-use crate::java::{JavaOptions, find_java_runtimes, launch_jvm};
+use crate::java::{JavaOptions, JavaSource, find_java_runtimes, launch_jvm};
 use crate::messages;
 use crate::platform::{Arch, env_path, java_executable_name};
 use crate::win32;
@@ -56,7 +57,7 @@ pub fn run() -> i32 {
     }
 
     let hmcl_java_home = env_path("HMCL_JAVA_HOME");
-    let candidates = find_java_runtimes(
+    let mut candidates = find_java_runtimes(
         workdir,
         arch,
         java_executable_name(has_stdout),
@@ -79,6 +80,9 @@ pub fn run() -> i32 {
         log!("{message}");
     }
 
+    // Try the bundled JVM first, then newer versions, keeping discovery order for ties.
+    candidates
+        .sort_by_key(|runtime| Reverse((runtime.source == JavaSource::Bundled, runtime.version)));
     for runtime in candidates {
         if launch_jvm(&runtime, &options) {
             return 0;

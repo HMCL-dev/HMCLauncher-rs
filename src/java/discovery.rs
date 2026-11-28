@@ -6,10 +6,9 @@ use super::{JavaRuntime, JavaSource};
 use crate::platform::{Arch, env_path, is_regular_file};
 use crate::win32::visit_subkey_strings;
 
-/// Collect Java candidates in launch order. A nonempty `HMCL_JAVA_HOME` is exclusive.
-/// Otherwise the bundled runtime comes first, followed by acceptable installations
-/// in descending version order. The minimum version applies only to those
-/// additional installations.
+/// Collect Java candidates in discovery order. A nonempty `HMCL_JAVA_HOME` is exclusive.
+/// Otherwise the bundled runtime comes first. Only additional installations must
+/// meet the minimum version.
 pub(crate) fn find_java_runtimes(
     workdir: &Path,
     arch: Arch,
@@ -36,7 +35,6 @@ pub(crate) fn find_java_runtimes(
         ));
     }
 
-    let first_discovered = java_runtimes.len();
     let managed_java_dir = arch
         .hmcl_java_dir()
         .map(|name| Path::new(".hmcl").join("java").join(name));
@@ -73,10 +71,6 @@ pub(crate) fn find_java_runtimes(
     }
 
     search_installed_java(&mut java_runtimes, arch, java_executable_name);
-
-    let discovered = &mut java_runtimes[first_discovered..];
-    discovered.sort_by_key(|runtime| runtime.version);
-    discovered.reverse();
 
     java_runtimes
 }

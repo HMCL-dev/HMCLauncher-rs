@@ -148,6 +148,11 @@ impl Arch {
                 Self::LOONGARCH64 => "linux-loongarch64",
                 Self::MIPS64EL => "linux-mips64el",
             }),
+            target_os = "macos" => match self {
+                Self::X86_64 => Some("macos-x86_64"),
+                Self::ARM64 => Some("macos-arm64"),
+                _ => None,
+            },
             target_os = "freebsd" => match self {
                 Self::X86_64 => Some("freebsd-x86_64"),
                 _ => None,
@@ -173,6 +178,11 @@ impl Arch {
                 Self::LOONGARCH64 => "https://docs.hmcl.net/downloads/linux/loongarch64.html",
                 Self::MIPS64EL => return None,
             }),
+            target_os = "macos" => match self {
+                Self::X86_64 => Some("https://docs.hmcl.net/downloads/macos/x86_64.html"),
+                Self::ARM64 => Some("https://docs.hmcl.net/downloads/macos/arm64.html"),
+                _ => None,
+            },
             target_os = "freebsd" => None,
         }
     }
@@ -320,13 +330,14 @@ mod windows {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
-    use super::Arch;
-
     /// Windows architectures without HMCL resources have neither a managed directory nor a download URL.
+    #[cfg(windows)]
     #[test]
     fn windows_architectures_without_hmcl_resources_return_none() {
+        use super::Arch;
+
         for arch in [
             Arch::ARM32,
             Arch::RISCV64,
@@ -336,5 +347,22 @@ mod tests {
             assert_eq!(arch.hmcl_java_dir(), None);
             assert_eq!(arch.download_link(), None);
         }
+    }
+
+    /// Both slices of the universal launcher map to their own HMCL Java resources.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_java_resources_match_each_architecture() {
+        use super::Arch;
+
+        for (arch, name) in [(Arch::X86_64, "x86_64"), (Arch::ARM64, "arm64")] {
+            assert_eq!(arch.hmcl_java_dir().unwrap(), format!("macos-{name}"));
+            assert_eq!(
+                arch.download_link().unwrap(),
+                format!("https://docs.hmcl.net/downloads/macos/{name}.html")
+            );
+        }
+        assert_eq!(Arch::X86.hmcl_java_dir(), None);
+        assert_eq!(Arch::X86.download_link(), None);
     }
 }

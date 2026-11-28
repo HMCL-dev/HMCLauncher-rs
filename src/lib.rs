@@ -1,7 +1,12 @@
 //! Locate Java runtimes and launch HMCL from the executable's directory.
 #![allow(non_snake_case)]
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "macos"
+)))]
 compile_error!("Unsupported launcher target OS");
 
 mod debug;
@@ -64,7 +69,17 @@ pub fn run() -> i32 {
     if let Some(raw) = &jvm_options {
         log!("JVM Options: {}", raw.display());
     }
-    let Some(options) = JavaOptions::new(workdir, Path::new(file_name), jvm_options) else {
+    let jar_path = if cfg!(target_os = "macos") {
+        Path::new("HMCL.jar")
+    } else {
+        Path::new(file_name)
+    };
+    #[cfg(target_os = "macos")]
+    if !workdir.join(jar_path).is_file() {
+        ui::show_error(messages::current().missing_jar);
+        return 1;
+    }
+    let Some(options) = JavaOptions::new(workdir, jar_path, jvm_options) else {
         ui::show_error(messages::current().invalid_jvm_options);
         return 1;
     };

@@ -110,6 +110,48 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  macos:
+    name: macOS universal
+    runs-on: macos-26-intel
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get short SHA
+        run: echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+      - name: Setup Rust
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add aarch64-apple-darwin
+      - name: Test macOS x86_64
+        run: cargo test --release --locked --target x86_64-apple-darwin
+      - name: Build universal launcher
+        run: |
+          cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
+          mkdir dist
+          launcher="dist/HMCLauncher-$SHORT_SHA-macos-universal"
+          lipo -create target/{x86_64,aarch64}-apple-darwin/release/HMCLauncher -output "$launcher"
+          chmod +x "$launcher"
+          codesign --force --sign - "$launcher"
+          lipo "$launcher" -verify_arch x86_64 arm64
+          codesign --verify --strict --all-architectures "$launcher"
+      - name: Package HMCL for macOS
+        run: |
+          cp "dist/HMCLauncher-$SHORT_SHA-macos-universal" "$RUNNER_TEMP/HMCL"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/HMCL.jar" \
+            "https://github.com/HMCL-dev/HMCL/releases/download/v$HMCL_VERSION/HMCL-$HMCL_VERSION.jar"
+          zip -j "dist/HMCL-$HMCL_VERSION.$SHORT_SHA-macos-universal.zip" "$RUNNER_TEMP/HMCL" "$RUNNER_TEMP/HMCL.jar"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/HMCLauncher-${{ env.SHORT_SHA }}-macos-universal
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/HMCL-${{ env.HMCL_VERSION }}.${{ env.SHORT_SHA }}-macos-universal.zip
+          archive: false
+          if-no-files-found: error
+
   freebsd:
     runs-on: ubuntu-26.04
     steps:
@@ -121,7 +163,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [linux, freebsd, windows]
+    needs: [linux, macos, freebsd, windows]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -136,5 +178,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv "dist/HMCLauncher-${GITHUB_SHA:0:7}.exe" dist/HMCLauncher.exe
-          gh release create "$GITHUB_REF_NAME" dist/HMCLauncher.exe dist/*-linux-* \
+          gh release create "$GITHUB_REF_NAME" dist/HMCLauncher.exe dist/*-linux-* dist/*-macos-universal* \
             --repo "$GITHUB_REPOSITORY" --verify-tag

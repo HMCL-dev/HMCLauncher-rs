@@ -19,18 +19,20 @@ pub(crate) fn find_java_runtimes(
 ) -> Vec<JavaRuntime> {
     let mut java_runtimes = Vec::new();
     if let Some(hmcl_java_home) = hmcl_java_home {
-        try_add_java(
+        try_add_java_home(
             &mut java_runtimes,
-            hmcl_java_home.join("bin").join(java_executable_name),
+            hmcl_java_home,
+            java_executable_name,
             JavaSource::HmclJavaHome,
         );
     }
 
-    let bundled_jre = workdir
-        .join(arch.bundled_jre_dir())
-        .join("bin")
-        .join(java_executable_name);
-    try_add_java(&mut java_runtimes, bundled_jre, JavaSource::Bundled);
+    try_add_java_home(
+        &mut java_runtimes,
+        &workdir.join(arch.bundled_jre_dir()),
+        java_executable_name,
+        JavaSource::Bundled,
+    );
 
     let managed_java_dir = arch
         .hmcl_java_dir()
@@ -53,9 +55,10 @@ pub(crate) fn find_java_runtimes(
     }
 
     if let Some(java_home) = env_path("JAVA_HOME") {
-        try_add_java(
+        try_add_java_home(
             &mut java_runtimes,
-            java_home.join("bin").join(java_executable_name),
+            &java_home,
+            java_executable_name,
             JavaSource::JavaHome,
         );
     }
@@ -65,8 +68,15 @@ pub(crate) fn find_java_runtimes(
         let user_home = env_path("APPDATA").map(|path| path.join(".hmcl"));
         #[cfg(unix)]
         let user_home = env_path("HMCL_USER_HOME")
-            .or_else(|| env_path("XDG_DATA_HOME").map(|path| path.join("hmcl")))
-            .or_else(|| env::home_dir().map(|home| home.join(".local/share/hmcl")))
+            .or_else(|| {
+                if cfg!(target_os = "macos") {
+                    env::home_dir().map(|home| home.join("Library/Application Support/hmcl"))
+                } else {
+                    env_path("XDG_DATA_HOME")
+                        .map(|path| path.join("hmcl"))
+                        .or_else(|| env::home_dir().map(|home| home.join(".local/share/hmcl")))
+                }
+            })
             .map(|path| workdir.join(path));
         if let Some(user_home) = user_home {
             search_java_in_dir(
@@ -106,25 +116,85 @@ pub(crate) fn find_java_runtimes(
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        let jvms = Path::new("Library/Java/JavaVirtualMachines");
+        for root in [Some(PathBuf::from("/")), env::home_dir()]
+            .into_iter()
+            .flatten()
+        {
+            search_java_in_dir(
+                &mut java_runtimes,
+                &root.join(jvms),
+                java_executable_name,
+                JavaSource::SystemDirectory,
+            );
+        }
+        // Homebrew's keg-only JDKs are not registered with the system by default.
+        for opt in ["/opt/homebrew/opt", "/usr/local/opt"] {
+            let Ok(entries) = fs::read_dir(opt) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name == "openjdk" || name.as_encoded_bytes().starts_with(b"openjdk@") {
+                    try_add_java(
+                        &mut java_runtimes,
+                        entry.path().join("bin").join(java_executable_name),
+                        JavaSource::SystemDirectory,
+                    );
+                }
+            }
+        }
+    }
 
     java_runtimes
 }
 
-/// Add a Java executable once, resolving symlinks and relative paths on Unix.
-fn try_add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
+/// Find the executable in a Java home, including macOS JDK and managed JRE bundles.
+fn try_add_java_home(
+    runtimes: &mut Vec<JavaRuntime>,
+    home: &Path,
+    java_executable_name: &str,
+    source: JavaSource,
+) {
+    let bin_dirs: &[&str] = if cfg!(target_os = "macos") {
+        &["bin", "Contents/Home/bin", "jre.bundle/Contents/Home/bin"]
+    } else {
+        &["bin"]
+    };
+    for bin in bin_dirs {
+        if try_add_java(runtimes, home.join(bin).join(java_executable_name), source) {
+            break;
+        }
+    }
+}
+
+/// Return whether the path names a Java candidate, recording only its first occurrence.
+fn try_add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) -> bool {
     #[cfg(unix)]
     let Ok(executable) = executable.canonicalize() else {
-        return;
+        return false;
     };
-    if !is_executable_file(&executable)
-        || runtimes
-            .iter()
-            .any(|item| item.executable_path.as_os_str() == executable.as_os_str())
+    #[cfg(target_os = "macos")]
     {
-        return;
+        // /usr/bin/java is a system launcher even when no JVM is installed.
+        static JAVA_STUB: std::sync::LazyLock<Option<PathBuf>> =
+            std::sync::LazyLock::new(|| Path::new("/usr/bin/java").canonicalize().ok());
+        if JAVA_STUB.as_deref() == Some(executable.as_path()) {
+            return false;
+        }
     }
-
-    runtimes.push(JavaRuntime::from_executable(executable, source));
+    if !is_executable_file(&executable) {
+        return false;
+    }
+    if !runtimes
+        .iter()
+        .any(|item| item.executable_path.as_os_str() == executable.as_os_str())
+    {
+        runtimes.push(JavaRuntime::from_executable(executable, source));
+    }
+    true
 }
 
 /// Search one directory for subdirectories that look like Java homes.
@@ -136,11 +206,7 @@ fn search_java_in_dir(
 ) {
     if let Ok(entries) = fs::read_dir(basedir) {
         for entry in entries.flatten() {
-            try_add_java(
-                result,
-                entry.path().join("bin").join(java_executable_name),
-                source,
-            );
+            try_add_java_home(result, &entry.path(), java_executable_name, source);
         }
     }
 }
@@ -251,6 +317,44 @@ mod tests {
 mod tests {
     use super::*;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+
+    /// JDK and managed JRE bundles supply real runtime metadata; the system stub does not.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn discovers_macos_java_bundles_and_skips_the_system_stub() {
+        let root = env::temp_dir().join(format!("hmcl-java-bundles-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        for layout in [
+            "jdk.jdk/Contents/Home",
+            "mojang-jre/jre.bundle/Contents/Home",
+        ] {
+            let home = root.join(layout);
+            fs::create_dir_all(home.join("bin")).unwrap();
+            fs::write(home.join("bin/java"), b"").unwrap();
+            fs::set_permissions(home.join("bin/java"), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(
+                home.join("release"),
+                "JAVA_VERSION=\"21\"\nOS_ARCH=\"aarch64\"\n",
+            )
+            .unwrap();
+        }
+        let mut found = Vec::new();
+        try_add_java_home(
+            &mut found,
+            Path::new("/usr"),
+            "java",
+            JavaSource::HmclJavaHome,
+        );
+        assert!(found.is_empty());
+        search_java_in_dir(&mut found, &root, "java", JavaSource::SystemDirectory);
+        fs::remove_dir_all(root).unwrap();
+
+        assert_eq!(found.len(), 2);
+        for runtime in found {
+            assert_eq!(runtime.version.to_string(), "21.0.0.0");
+            assert_eq!(runtime.arch, Some(Arch::ARM64));
+        }
+    }
 
     /// A PATH symlink retains its source and resolves metadata from the real executable's home.
     #[test]

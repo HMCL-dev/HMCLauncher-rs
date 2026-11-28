@@ -8,6 +8,23 @@ pub(crate) fn show_error(text: &str) {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK};
             message_box(text, MB_OK | MB_ICONERROR);
         }
+        target_os = "macos" => {
+            use std::process::{Command, Stdio};
+
+            let status = Command::new("/usr/bin/osascript")
+                .args([
+                    "-e", "on run argv",
+                    "-e", r#"display alert "HMCL" message (item 1 of argv) as critical"#,
+                    "-e", "end run",
+                ])
+                .arg(text)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            if !status.is_ok_and(|status| status.success()) {
+                eprintln!("{text}");
+            }
+        }
         unix => {
             use std::env;
             use std::process::{Command, Stdio};

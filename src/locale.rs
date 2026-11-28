@@ -49,6 +49,7 @@ impl Locale {
                     }
                 }
             }
+            target_os = "macos" => sys_locale::get_locales().filter_map(Self::parse).collect(),
             unix => {
                 let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter()
                     .filter_map(|name| std::env::var(name).ok())
@@ -122,7 +123,7 @@ fn parse_windows_ui_locales(buffer: &[u16]) -> Vec<Locale> {
 }
 
 /// Read gettext language preferences followed by the active POSIX message locale.
-#[cfg(any(unix, test))]
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
 fn unix_ui_locales(locale: Option<&str>, languages: Option<&str>) -> Vec<Locale> {
     /// Strip the encoding and modifier from a POSIX locale such as `zh_TW.UTF-8`.
     fn base_name(name: &str) -> &str {

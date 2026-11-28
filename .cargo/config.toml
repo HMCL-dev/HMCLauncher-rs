@@ -7,6 +7,10 @@ HMCL_EXPECTED_JAVA_MAJOR_VERSION = "17"
 linker = "rust-lld"
 rustflags = ["-C", "target-feature=+crt-static"]
 
+[target.riscv64gc-unknown-linux-musl]
+# The bundled RISC-V musl libc contains relocations that cannot link into a static PIE.
+rustflags = ["-C", "relocation-model=static"]
+
 [target.i686-win7-windows-msvc]
 # Match the legacy CMake /MT build so Windows 7 does not need the VC++ CRT/UCRT
 # installed separately while letting Rust's normal `std` entrypoint own process

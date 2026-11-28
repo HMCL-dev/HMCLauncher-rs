@@ -12,6 +12,7 @@ env:
 
 jobs:
   windows:
+    name: Windows universal
     runs-on: windows-2022
     env:
       LAUNCHER_PATH: target\i686-win7-windows-msvc\release\HMCLauncher.exe
@@ -153,6 +154,7 @@ jobs:
           if-no-files-found: error
 
   freebsd:
+    name: FreeBSD x86_64
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7

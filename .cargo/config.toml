@@ -3,6 +3,9 @@ include = [{ path = "local.toml", optional = true }]
 [build]
 target = "i686-win7-windows-msvc"
 
+[env]
+HMCL_EXPECTED_JAVA_MAJOR_VERSION = "17"
+
 [target.i686-win7-windows-msvc]
 # Match the legacy CMake /MT build so Windows 7 does not need the VC++ CRT/UCRT
 # installed separately while letting Rust's normal `std` entrypoint own process

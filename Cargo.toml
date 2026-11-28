@@ -4,6 +4,7 @@ version = "2026.1.0+0"
 edition = "2024"
 
 [target.'cfg(windows)'.dependencies]
+const_format = "0.2"
 windows-sys = { version = "0.59.0", features = [
     "Win32_Foundation",
     "Win32_Globalization",

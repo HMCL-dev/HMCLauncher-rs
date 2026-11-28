@@ -18,11 +18,7 @@ fn env_path(name: &str) -> Option<PathBuf> {
 
 fn offer_java_download(arch: Arch) {
     let messages = messages::current();
-    let text = format!(
-        "{}\n{}",
-        messages.java_required, messages.download_java_prompt
-    );
-    if ui::confirm(&text) {
+    if ui::confirm(messages.download_java_prompt) {
         ui::open_url(arch.download_link());
     }
 }

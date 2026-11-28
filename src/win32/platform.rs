@@ -45,7 +45,7 @@ pub(crate) fn detect_native_arch() -> Arch {
                     return match native_machine {
                         IMAGE_FILE_MACHINE_AMD64 => Arch::X86_64,
                         IMAGE_FILE_MACHINE_ARM64 => Arch::ARM64,
-                        _ => Arch::X86,
+                        _ => Arch::target(),
                     };
                 }
             }
@@ -58,7 +58,7 @@ pub(crate) fn detect_native_arch() -> Arch {
         match system_info.Anonymous.Anonymous.wProcessorArchitecture {
             PROCESSOR_ARCHITECTURE_AMD64 => Arch::X86_64,
             PROCESSOR_ARCHITECTURE_ARM64 => Arch::ARM64,
-            _ => Arch::X86,
+            _ => Arch::target(),
         }
     }
 }

@@ -1,7 +1,16 @@
+use std::{env, path::PathBuf};
+
 #[cfg(windows)]
 pub use crate::win32::platform::is_regular_file;
 #[cfg(windows)]
 pub(crate) use crate::win32::{console::Console, process, ui};
+
+/// Read a nonempty path from the environment.
+pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
 
 /// An operating system supported by the launcher.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

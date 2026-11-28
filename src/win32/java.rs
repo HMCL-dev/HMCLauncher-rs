@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::{file_version, registry};
 use crate::debug::verbose;
-use crate::java::{JavaList, JavaVersion, search_java_in_dir};
+use crate::java::{JavaRuntime, JavaSource, JavaVersion, search_java_in_dir, try_add_java};
 
 pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
     let [major, minor, build, revision] = file_version::read(path).unwrap_or_default();
@@ -15,18 +15,22 @@ pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
     }
 }
 
-pub(crate) fn search_java_in_registry(result: &mut JavaList, java_executable_name: &str) {
+pub(crate) fn search_java_in_registry(result: &mut Vec<JavaRuntime>, java_executable_name: &str) {
     for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {
         verbose!("Searching in registry key: HKEY_LOCAL_MACHINE\\{key}");
         registry::visit_subkey_strings(key, "JavaHome", |home| {
-            result.try_add(PathBuf::from(home).join("bin").join(java_executable_name));
+            try_add_java(
+                result,
+                PathBuf::from(home).join("bin").join(java_executable_name),
+                JavaSource::Registry,
+            );
         });
     }
 }
 
 /// Probe the common vendor directories under Program Files.
 pub(crate) fn search_java_in_program_files(
-    result: &mut JavaList,
+    result: &mut Vec<JavaRuntime>,
     program_files: &Path,
     java_executable_name: &str,
 ) {
@@ -42,7 +46,12 @@ pub(crate) fn search_java_in_program_files(
     ];
 
     for vendor in VENDORS {
-        search_java_in_dir(result, &program_files.join(vendor), java_executable_name);
+        search_java_in_dir(
+            result,
+            &program_files.join(vendor),
+            java_executable_name,
+            JavaSource::ProgramFiles,
+        );
     }
 }
 

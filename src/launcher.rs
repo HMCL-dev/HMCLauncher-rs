@@ -1,21 +1,14 @@
 use core::fmt::Write;
 use std::env;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::HMCL_LAUNCHER_VERSION;
-use crate::debug::{is_verbose, log, set_verbose_output, verbose};
-use crate::java::{JavaList, JavaOptions, launch_jvm, search_java_in_dir, search_java_in_path};
+use crate::debug::{is_verbose, log, set_verbose_output};
+use crate::java::{JavaOptions, find_java_runtimes, launch_jvm};
 use crate::messages;
-use crate::platform::{Arch, Platform, is_regular_file, ui};
+use crate::platform::{Platform, env_path, ui};
 use crate::win32::console::Console;
-use crate::win32::java::{search_java_in_program_files, search_java_in_registry};
-
-fn env_path(name: &str) -> Option<PathBuf> {
-    env::var_os(name)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-}
 
 fn offer_java_download(platform: Platform) {
     let messages = messages::current();
@@ -67,123 +60,39 @@ pub fn run() -> i32 {
         log!("JVM Options: {}", jvm_options.display());
     }
 
-    // Search order intentionally matches the original launcher so bundled and
-    // HMCL-managed runtimes win before wider system discovery.
-    if let Some(hmcl_java_home) = env_path("HMCL_JAVA_HOME") {
-        log!("HMCL_JAVA_HOME: {}", hmcl_java_home.display());
-        let java = hmcl_java_home.join("bin").join(java_executable_name);
-        if is_regular_file(&java) {
-            if launch_jvm(&java, &options) {
-                return 0;
-            }
-        } else {
-            log!("Invalid HMCL_JAVA_HOME: {}", hmcl_java_home.display());
-        }
-        ui::show_error(messages::current().invalid_java_home);
-        return 1;
-    } else {
-        verbose!("HMCL_JAVA_HOME: Not Found");
-    }
-
-    let bundled_jre = options
-        .workdir
-        .join(platform.arch.bundled_jre_dir())
-        .join("bin")
-        .join(java_executable_name);
-    if is_regular_file(&bundled_jre) {
-        log!("Bundled JRE: {}", bundled_jre.display());
-        if launch_jvm(&bundled_jre, &options) {
-            return 0;
-        }
-    } else {
-        verbose!("Bundled JRE: Not Found");
-    }
-
-    let java_home = env_path("JAVA_HOME");
-    if let Some(java_home) = &java_home {
-        log!("JAVA_HOME: {}", java_home.display());
-    } else {
-        verbose!("JAVA_HOME: Not Found");
-    }
-
-    let mut java_runtimes = JavaList::new();
-    let managed_java_dir = Path::new(".hmcl")
-        .join("java")
-        .join(platform.hmcl_java_dir());
-    search_java_in_dir(
-        &mut java_runtimes,
-        &options.workdir.join(&managed_java_dir),
+    let hmcl_java_home = env_path("HMCL_JAVA_HOME");
+    let candidates = find_java_runtimes(
+        workdir,
+        platform,
         java_executable_name,
+        hmcl_java_home.as_deref(),
     );
-
-    if let Some(java_home) = java_home {
-        verbose!("Checking JAVA_HOME");
-        let java = java_home.join("bin").join(java_executable_name);
-        if is_regular_file(&java) {
-            java_runtimes.try_add_existing(java);
-        } else {
-            log!(
-                "JAVA_HOME is set to {}, but the Java executable {} does not exist",
-                java_home.display(),
-                java.display()
+    if candidates.is_empty() {
+        log!("No Java runtime found.");
+    } else if is_verbose() {
+        let mut message = format!("Finished Java lookup, found {}", candidates.len());
+        for runtime in &candidates {
+            let _ = write!(
+                message,
+                "\n - Java {} ({:?}): {}",
+                runtime.version,
+                runtime.source,
+                runtime.executable_path.display()
             );
         }
+        log!("{message}");
     }
 
-    if let Some(app_data) = env_path("APPDATA") {
-        search_java_in_dir(
-            &mut java_runtimes,
-            &app_data.join(&managed_java_dir),
-            java_executable_name,
-        );
-    }
-
-    if let Some(path) = env::var_os("PATH") {
-        verbose!("Searching in PATH");
-        search_java_in_path(&mut java_runtimes, &path, java_executable_name);
-    } else {
-        log!("PATH: Not Found");
-    }
-
-    let program_files = match platform.arch {
-        Arch::X86 => env_path("ProgramFiles"),
-        Arch::X86_64 | Arch::ARM64 => env_path("ProgramW6432"),
-    };
-    if let Some(program_files) = program_files {
-        search_java_in_program_files(&mut java_runtimes, &program_files, java_executable_name);
-    } else {
-        log!("Failed to obtain the path to Program Files");
-    }
-
-    search_java_in_registry(&mut java_runtimes, java_executable_name);
-
-    if java_runtimes.runtimes.is_empty() {
-        log!("No Java runtime found.");
-    } else {
-        java_runtimes.sort_by_version();
-
-        // Emit the full runtime list only in verbose mode because it can be
-        // fairly noisy on machines with several JDKs installed.
-        if is_verbose() {
-            let mut message = String::from("Found Java runtimes:");
-            for item in &java_runtimes.runtimes {
-                let _ = write!(
-                    &mut message,
-                    "\n  - {}, Version {}",
-                    item.executable_path.display(),
-                    item.version
-                );
-            }
-            log!("{message}");
-        }
-
-        for runtime in java_runtimes.runtimes.iter().rev() {
-            if launch_jvm(&runtime.executable_path, &options) {
-                return 0;
-            }
+    for runtime in candidates {
+        if launch_jvm(&runtime, &options) {
+            return 0;
         }
     }
 
-    offer_java_download(platform);
+    if hmcl_java_home.is_some() {
+        ui::show_error(messages::current().invalid_java_home);
+    } else {
+        offer_java_download(platform);
+    }
     1
 }

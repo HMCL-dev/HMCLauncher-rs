@@ -59,7 +59,7 @@ jobs:
 
   linux:
     name: Linux ${{ matrix.arch }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,7 +86,7 @@ jobs:
           rustup toolchain install --profile minimal
           rustup target add "$TARGET"
       - name: Test Linux
-        if: matrix.arch == 'x86_64'
+        if: matrix.arch == 'x86_64' || matrix.arch == 'arm64'
         run: cargo test --release --locked --target "$TARGET"
       - name: Build Linux launcher
         run: cargo build --release --locked --target "$TARGET"
@@ -112,7 +112,7 @@ jobs:
 
   macos:
     name: macOS universal
-    runs-on: macos-26-intel
+    runs-on: macos-26
     env:
       CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
@@ -122,9 +122,9 @@ jobs:
       - name: Setup Rust
         run: |
           rustup toolchain install --profile minimal
-          rustup target add aarch64-apple-darwin
-      - name: Test macOS x86_64
-        run: cargo test --release --locked --target x86_64-apple-darwin
+          rustup target add x86_64-apple-darwin
+      - name: Test macOS arm64
+        run: cargo test --release --locked --target aarch64-apple-darwin
       - name: Build universal launcher
         run: |
           cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin

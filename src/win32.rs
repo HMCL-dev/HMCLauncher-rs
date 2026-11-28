@@ -21,11 +21,6 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
     RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
 };
-use windows_sys::Win32::System::SystemInformation::{
-    GetNativeSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
-    IMAGE_FILE_MACHINE_I386, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64,
-    SYSTEM_INFO,
-};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -116,6 +111,8 @@ pub(crate) fn init_stdout() -> bool {
 }
 
 pub(crate) fn detect_native_arch() -> Arch {
+    use windows_sys::Win32::System::SystemInformation::*;
+
     // Resolve the newer API at runtime so the same executable loads on Windows 7.
     'wow64: {
         type IsWow64Process2 = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> i32;

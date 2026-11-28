@@ -16,7 +16,7 @@ impl LocalTime {
     /// Read the current time of day in the system's local time zone.
     pub fn now() -> Self {
         cfg_select! {
-            windows => crate::win32::platform::local_time(),
+            windows => crate::win32::local_time(),
             _ => compile_error!("Unsupported platform for LocalTime::now()"),
         }
     }

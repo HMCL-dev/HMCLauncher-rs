@@ -6,32 +6,32 @@ use crate::HMCL_LAUNCHER_VERSION;
 use crate::debug::log;
 use crate::java::{JavaOptions, find_java_runtimes, launch_jvm};
 use crate::messages;
-use crate::platform::{Platform, env_path, ui};
-use crate::win32::console::init_stdout;
+use crate::platform::{Platform, env_path};
+use crate::win32;
 
 fn offer_java_download(platform: Platform) {
     let messages = messages::current();
-    if ui::confirm(messages.download_java_prompt) {
-        ui::open_url(platform.download_link());
+    if win32::confirm(messages.download_java_prompt) {
+        win32::open_url(platform.download_link());
     }
 }
 
 /// Execute the launcher flow and return a WinMain-style exit code.
 pub fn run() -> i32 {
-    let has_stdout = init_stdout();
+    let has_stdout = win32::init_stdout();
     let platform = Platform::current();
 
     let self_path = match env::current_exe() {
         Ok(path) => path,
         Err(error) => {
             log!("Failed to get the executable path: {error}");
-            ui::show_error(messages::current().self_path_error);
+            win32::show_error(messages::current().self_path_error);
             return 1;
         }
     };
     let (Some(workdir), Some(file_name)) = (self_path.parent(), self_path.file_name()) else {
         log!("Invalid executable path: {}", self_path.display());
-        ui::show_error(messages::current().self_path_error);
+        win32::show_error(messages::current().self_path_error);
         return 1;
     };
 
@@ -79,7 +79,7 @@ pub fn run() -> i32 {
     }
 
     if hmcl_java_home.is_some() {
-        ui::show_error(messages::current().invalid_java_home);
+        win32::show_error(messages::current().invalid_java_home);
     } else {
         offer_java_download(platform);
     }

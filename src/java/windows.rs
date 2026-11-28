@@ -1,12 +1,13 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use super::{file_version, registry};
+use super::{JavaRuntime, JavaSource, JavaVersion, search_java_in_dir, try_add_java};
 use crate::debug::log;
-use crate::java::{JavaRuntime, JavaSource, JavaVersion, search_java_in_dir, try_add_java};
+use crate::platform::{Arch, env_path};
+use crate::win32::{read_file_version, visit_subkey_strings};
 
-pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
-    let [major, minor, build, revision] = file_version::read(path).unwrap_or_default();
+pub(super) fn read_java_version(path: &Path) -> JavaVersion {
+    let [major, minor, build, revision] = read_file_version(path).unwrap_or_default();
     JavaVersion {
         major,
         minor,
@@ -15,26 +16,26 @@ pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
     }
 }
 
-pub(crate) fn search_java_in_registry(result: &mut Vec<JavaRuntime>, java_executable_name: &str) {
-    for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {
-        log!("Searching in registry key: HKEY_LOCAL_MACHINE\\{key}");
-        registry::visit_subkey_strings(key, "JavaHome", |home| {
-            try_add_java(
-                result,
-                PathBuf::from(home).join("bin").join(java_executable_name),
-                JavaSource::Registry,
-            );
-        });
+pub(super) fn search_user_managed_java(
+    result: &mut Vec<JavaRuntime>,
+    managed_java_dir: &Path,
+    java_executable_name: &str,
+) {
+    if let Some(app_data) = env_path("APPDATA") {
+        search_java_in_dir(
+            result,
+            &app_data.join(managed_java_dir),
+            java_executable_name,
+            JavaSource::AppDataManagedDirectory,
+        );
     }
 }
 
-/// Probe the common vendor directories under Program Files.
-pub(crate) fn search_java_in_program_files(
+pub(super) fn search_installed_java(
     result: &mut Vec<JavaRuntime>,
-    program_files: &Path,
+    arch: Arch,
     java_executable_name: &str,
 ) {
-    // Search the same vendor folders as the upstream launcher.
     const VENDORS: [&str; 7] = [
         "Java",
         "Microsoft",
@@ -45,13 +46,32 @@ pub(crate) fn search_java_in_program_files(
         "Semeru",
     ];
 
-    for vendor in VENDORS {
-        search_java_in_dir(
-            result,
-            &program_files.join(vendor),
-            java_executable_name,
-            JavaSource::ProgramFiles,
-        );
+    let program_files = match arch {
+        Arch::X86 => env_path("ProgramFiles"),
+        Arch::X86_64 | Arch::ARM64 => env_path("ProgramW6432"),
+    };
+    if let Some(program_files) = program_files {
+        for vendor in VENDORS {
+            search_java_in_dir(
+                result,
+                &program_files.join(vendor),
+                java_executable_name,
+                JavaSource::ProgramFiles,
+            );
+        }
+    } else {
+        log!("Failed to obtain the path to Program Files");
+    }
+
+    for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {
+        log!("Searching in registry key: HKEY_LOCAL_MACHINE\\{key}");
+        visit_subkey_strings(key, "JavaHome", |home| {
+            try_add_java(
+                result,
+                PathBuf::from(home).join("bin").join(java_executable_name),
+                JavaSource::Registry,
+            );
+        });
     }
 }
 
@@ -69,7 +89,7 @@ fn trim_path_entry(entry: &OsStr) -> &Path {
 }
 
 /// Return a Java candidate for a nonempty PATH entry outside Oracle's shared shim directory.
-pub(crate) fn java_from_path_entry(entry: &Path, java_executable_name: &str) -> Option<PathBuf> {
+pub(super) fn java_from_path_entry(entry: &Path, java_executable_name: &str) -> Option<PathBuf> {
     const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
     let directory = trim_path_entry(entry.as_os_str());
     if directory.as_os_str().is_empty() {

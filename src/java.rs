@@ -5,10 +5,14 @@ use std::{env, fs};
 
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
 use crate::debug::log;
-use crate::platform::process::{self, Argument};
-use crate::platform::{Arch, Platform, env_path, is_regular_file};
-use crate::win32::java::{
-    java_from_path_entry, read_java_version, search_java_in_program_files, search_java_in_registry,
+use crate::platform::{Platform, env_path, is_regular_file};
+use crate::win32::command_with_raw_options;
+
+#[cfg(windows)]
+mod windows;
+
+use self::windows::{
+    java_from_path_entry, read_java_version, search_installed_java, search_user_managed_java,
 };
 
 /// Collect the filesystem and JVM options needed to launch HMCL.
@@ -25,12 +29,12 @@ pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bo
         .jvm_options
         .as_deref()
         .unwrap_or(OsStr::new(DEFAULT_JVM_OPTIONS));
-    let arguments = [
-        Argument::Raw(jvm_options),
-        Argument::Raw(OsStr::new("-jar")),
-        Argument::File(options.jar_path),
-    ];
-    let launched = process::spawn(&runtime.executable_path, &arguments, options.workdir);
+    let launched = command_with_raw_options(&runtime.executable_path, jvm_options)
+        .arg("-jar")
+        .arg(options.jar_path)
+        .current_dir(options.workdir)
+        .spawn()
+        .is_ok();
     if launched {
         log!(
             "Successfully launched HMCL with {}",
@@ -108,11 +112,7 @@ impl JavaRuntime {
 }
 
 /// Add a discovered executable if it is a regular file with an acceptable version.
-pub(crate) fn try_add_java(
-    runtimes: &mut Vec<JavaRuntime>,
-    executable: PathBuf,
-    source: JavaSource,
-) {
+fn try_add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
     if is_regular_file(&executable) {
         try_add_existing_java(runtimes, executable, source);
     }
@@ -142,7 +142,7 @@ fn try_add_existing_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, s
 }
 
 /// Search one directory for subdirectories that look like Java homes.
-pub(crate) fn search_java_in_dir(
+fn search_java_in_dir(
     result: &mut Vec<JavaRuntime>,
     basedir: &Path,
     java_executable_name: &str,
@@ -238,14 +238,7 @@ pub(crate) fn find_java_runtimes(
         }
     }
 
-    if let Some(app_data) = env_path("APPDATA") {
-        search_java_in_dir(
-            &mut java_runtimes,
-            &app_data.join(&managed_java_dir),
-            java_executable_name,
-            JavaSource::AppDataManagedDirectory,
-        );
-    }
+    search_user_managed_java(&mut java_runtimes, &managed_java_dir, java_executable_name);
 
     if let Some(path) = env::var_os("PATH") {
         log!("Searching in PATH");
@@ -254,17 +247,7 @@ pub(crate) fn find_java_runtimes(
         log!("PATH: Not Found");
     }
 
-    let program_files = match platform.arch {
-        Arch::X86 => env_path("ProgramFiles"),
-        Arch::X86_64 | Arch::ARM64 => env_path("ProgramW6432"),
-    };
-    if let Some(program_files) = program_files {
-        search_java_in_program_files(&mut java_runtimes, &program_files, java_executable_name);
-    } else {
-        log!("Failed to obtain the path to Program Files");
-    }
-
-    search_java_in_registry(&mut java_runtimes, java_executable_name);
+    search_installed_java(&mut java_runtimes, platform.arch, java_executable_name);
 
     let discovered = &mut java_runtimes[first_discovered..];
     discovered.sort_by_key(|runtime| runtime.version);

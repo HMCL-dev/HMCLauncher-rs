@@ -12,7 +12,10 @@ impl Locale {
     /// An empty list means the platform supplied no usable preference.
     pub fn preferred() -> Vec<Self> {
         cfg_select! {
-            windows => crate::win32::language::preferred_locales(),
+            windows => crate::win32::preferred_language_tags()
+                .into_iter()
+                .filter_map(Self::parse)
+                .collect(),
             _ => Vec::new(),
         }
     }

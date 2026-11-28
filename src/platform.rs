@@ -1,9 +1,7 @@
 use std::{env, path::PathBuf};
 
 #[cfg(windows)]
-pub use crate::win32::platform::is_regular_file;
-#[cfg(windows)]
-pub(crate) use crate::win32::{process, ui};
+pub use crate::win32::is_regular_file;
 
 /// Read a nonempty path from the environment.
 pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
@@ -40,7 +38,7 @@ impl Arch {
     /// Return the native processor architecture of the host system.
     pub fn current() -> Self {
         cfg_select! {
-            windows => crate::win32::platform::detect_native_arch(),
+            windows => crate::win32::detect_native_arch(),
             _ => Self::target(),
         }
     }

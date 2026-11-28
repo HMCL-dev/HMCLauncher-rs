@@ -24,11 +24,6 @@ pub fn run() -> i32 {
         console_attached
             && env::var_os("HMCL_LAUNCHER_VERBOSE_OUTPUT").as_deref() != Some(OsStr::new("false")),
     );
-    let java_executable_name = if console_attached {
-        "java.exe"
-    } else {
-        "javaw.exe"
-    };
 
     let platform = Platform::current();
 
@@ -64,7 +59,7 @@ pub fn run() -> i32 {
     let candidates = find_java_runtimes(
         workdir,
         platform,
-        java_executable_name,
+        platform.java_executable_name(console_attached),
         hmcl_java_home.as_deref(),
     );
     if candidates.is_empty() {

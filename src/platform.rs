@@ -91,6 +91,15 @@ impl Platform {
         }
     }
 
+    /// Return the Java launcher file name for the given console attachment state.
+    pub const fn java_executable_name(self, console_attached: bool) -> &'static str {
+        match (self.os, console_attached) {
+            (OS::Windows, true) => "java.exe",
+            (OS::Windows, false) => "javaw.exe",
+            _ => "java",
+        }
+    }
+
     /// Return the HMCL-managed runtime directory name for this platform.
     pub const fn hmcl_java_dir(self) -> &'static str {
         match (self.os, self.arch) {

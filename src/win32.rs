@@ -23,7 +23,8 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::System::SystemInformation::{
     GetNativeSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
-    PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64, SYSTEM_INFO,
+    IMAGE_FILE_MACHINE_I386, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64,
+    SYSTEM_INFO,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -115,9 +116,38 @@ pub(crate) fn init_stdout() -> bool {
 }
 
 pub(crate) fn detect_native_arch() -> Arch {
-    if let Some(arch) = wow64_native_arch() {
-        return arch;
+    // Resolve the newer API at runtime so the same executable loads on Windows 7.
+    'wow64: {
+        type IsWow64Process2 = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> i32;
+        let kernel32 = unsafe { GetModuleHandleW(w!("kernel32.dll")) };
+        if kernel32.is_null() {
+            break 'wow64;
+        }
+        let Some(address) = (unsafe { GetProcAddress(kernel32, s!("IsWow64Process2")) }) else {
+            break 'wow64;
+        };
+        // The exported function has the IsWow64Process2 signature declared above.
+        let query: IsWow64Process2 = unsafe { std::mem::transmute(address) };
+        let mut process_machine = 0;
+        let mut native_machine = 0;
+        if unsafe {
+            query(
+                GetCurrentProcess(),
+                &mut process_machine,
+                &mut native_machine,
+            )
+        } == 0
+        {
+            break 'wow64;
+        }
+        return match native_machine {
+            IMAGE_FILE_MACHINE_I386 => Arch::X86,
+            IMAGE_FILE_MACHINE_AMD64 => Arch::X86_64,
+            IMAGE_FILE_MACHINE_ARM64 => Arch::ARM64,
+            _ => Arch::target(),
+        };
     }
+
     let mut info: SYSTEM_INFO = unsafe { zeroed() };
     unsafe { GetNativeSystemInfo(&mut info) };
     match unsafe { info.Anonymous.Anonymous.wProcessorArchitecture } {
@@ -125,35 +155,6 @@ pub(crate) fn detect_native_arch() -> Arch {
         PROCESSOR_ARCHITECTURE_ARM64 => Arch::ARM64,
         _ => Arch::target(),
     }
-}
-
-fn wow64_native_arch() -> Option<Arch> {
-    type IsWow64Process2 = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> i32;
-    // Resolve the newer API at runtime so the same executable loads on Windows 7.
-    let kernel32 = unsafe { GetModuleHandleW(w!("kernel32.dll")) };
-    if kernel32.is_null() {
-        return None;
-    }
-    let address = unsafe { GetProcAddress(kernel32, s!("IsWow64Process2")) }?;
-    // The exported function has the IsWow64Process2 signature declared above.
-    let query: IsWow64Process2 = unsafe { std::mem::transmute(address) };
-    let mut process_machine = 0;
-    let mut native_machine = 0;
-    if unsafe {
-        query(
-            GetCurrentProcess(),
-            &mut process_machine,
-            &mut native_machine,
-        )
-    } == 0
-    {
-        return None;
-    }
-    Some(match native_machine {
-        IMAGE_FILE_MACHINE_AMD64 => Arch::X86_64,
-        IMAGE_FILE_MACHINE_ARM64 => Arch::ARM64,
-        _ => Arch::target(),
-    })
 }
 
 /// Read the four components of the file version from a PE version resource.

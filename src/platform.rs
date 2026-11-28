@@ -30,9 +30,20 @@ pub enum Arch {
 impl Arch {
     /// Return the native processor architecture of the host system.
     pub fn current() -> Self {
-        #[cfg(windows)]
-        {
-            crate::win32::platform::detect_native_arch()
+        cfg_select! {
+            windows => crate::win32::platform::detect_native_arch(),
+            _ => Self::target(),
+        }
+    }
+
+    /// Return the processor architecture this binary was compiled for.
+    /// An i686 launcher returns [`Arch::X86`] even on a 64-bit host.
+    pub const fn target() -> Self {
+        cfg_select! {
+            target_arch = "x86" => Self::X86,
+            target_arch = "x86_64" => Self::X86_64,
+            target_arch = "aarch64" => Self::ARM64,
+            _ => compile_error!("Unsupported launcher target architecture"),
         }
     }
 

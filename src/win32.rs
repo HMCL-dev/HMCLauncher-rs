@@ -1,6 +1,8 @@
 //! Windows system calls used by the launcher.
+use crate::platform::Arch;
 use std::ffi::{OsStr, OsString};
-use std::io::{self, IsTerminal, Write};
+use std::fs::File;
+use std::io::{self, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
@@ -21,6 +23,7 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
     RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
 };
+use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE;
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -28,8 +31,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, SW_SHOW,
 };
 use windows_sys::core::{s, w};
-
-use crate::platform::Arch;
 
 /// Encode an OS string for a Win32 API that takes a NUL-terminated argument.
 fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
@@ -110,8 +111,33 @@ pub(crate) fn init_stdout() -> bool {
     has_stdout()
 }
 
+const fn arch_from_machine(machine: IMAGE_FILE_MACHINE) -> Option<Arch> {
+    use windows_sys::Win32::System::SystemInformation::{
+        IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM, IMAGE_FILE_MACHINE_ARM64,
+        IMAGE_FILE_MACHINE_ARMNT, IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_THUMB,
+    };
+
+    const IMAGE_FILE_MACHINE_RISCV64: IMAGE_FILE_MACHINE = 0x5064;
+    const IMAGE_FILE_MACHINE_LOONGARCH64: IMAGE_FILE_MACHINE = 0x6264;
+
+    match machine {
+        IMAGE_FILE_MACHINE_I386 => Some(Arch::X86),
+        IMAGE_FILE_MACHINE_AMD64 => Some(Arch::X86_64),
+        IMAGE_FILE_MACHINE_ARM | IMAGE_FILE_MACHINE_ARMNT | IMAGE_FILE_MACHINE_THUMB => {
+            Some(Arch::ARM32)
+        }
+        IMAGE_FILE_MACHINE_ARM64 => Some(Arch::ARM64),
+        IMAGE_FILE_MACHINE_RISCV64 => Some(Arch::RISCV64),
+        IMAGE_FILE_MACHINE_LOONGARCH64 => Some(Arch::LOONGARCH64),
+        _ => None,
+    }
+}
+
 pub(crate) fn detect_native_arch() -> Arch {
-    use windows_sys::Win32::System::SystemInformation::*;
+    use windows_sys::Win32::System::SystemInformation::{
+        GetNativeSystemInfo, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64,
+        SYSTEM_INFO,
+    };
 
     // Resolve the newer API at runtime so the same executable loads on Windows 7.
     'wow64: {
@@ -137,12 +163,7 @@ pub(crate) fn detect_native_arch() -> Arch {
         {
             break 'wow64;
         }
-        return match native_machine {
-            IMAGE_FILE_MACHINE_I386 => Arch::X86,
-            IMAGE_FILE_MACHINE_AMD64 => Arch::X86_64,
-            IMAGE_FILE_MACHINE_ARM64 => Arch::ARM64,
-            _ => Arch::target(),
-        };
+        return arch_from_machine(native_machine).unwrap_or_else(Arch::target);
     }
 
     let mut info: SYSTEM_INFO = unsafe { zeroed() };
@@ -152,6 +173,30 @@ pub(crate) fn detect_native_arch() -> Arch {
         PROCESSOR_ARCHITECTURE_ARM64 => Arch::ARM64,
         _ => Arch::target(),
     }
+}
+
+/// Read the target architecture from an executable's PE header.
+pub(crate) fn read_executable_arch(path: &Path) -> Option<Arch> {
+    read_pe_arch(File::open(path).ok()?)
+}
+
+fn read_pe_arch(mut file: impl Read + Seek) -> Option<Arch> {
+    let mut dos_header = [0; 64];
+    file.read_exact(&mut dos_header).ok()?;
+    if &dos_header[..2] != b"MZ" {
+        return None;
+    }
+    let pe_offset = i32::from_le_bytes(dos_header[0x3c..].try_into().ok()?);
+    if pe_offset < dos_header.len() as i32 {
+        return None;
+    }
+    file.seek(SeekFrom::Start(pe_offset as u64)).ok()?;
+    let mut pe_header = [0; 24];
+    file.read_exact(&mut pe_header).ok()?;
+    if &pe_header[..4] != b"PE\0\0" {
+        return None;
+    }
+    arch_from_machine(u16::from_le_bytes([pe_header[4], pe_header[5]]))
 }
 
 /// Read the four components of the file version from a PE version resource.
@@ -319,6 +364,37 @@ pub(crate) fn visit_subkey_strings(path: &str, value_name: &str, mut visit: impl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn reads_pe_machine_without_version_resources() {
+        let mut image = [0; 0x80 + 24];
+        image[..2].copy_from_slice(b"MZ");
+        image[0x3c..0x40].copy_from_slice(&0x80_i32.to_le_bytes());
+        image[0x80..0x84].copy_from_slice(b"PE\0\0");
+        for (machine, arch) in [
+            (0x014c_u16, Some(Arch::X86)),
+            (0x8664, Some(Arch::X86_64)),
+            (0x01c4, Some(Arch::ARM32)),
+            (0xaa64, Some(Arch::ARM64)),
+            (0x5064, Some(Arch::RISCV64)),
+            (0x6264, Some(Arch::LOONGARCH64)),
+            (0, None),
+        ] {
+            image[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+            assert_eq!(read_pe_arch(Cursor::new(&image)), arch);
+        }
+
+        image[0x84..0x86].copy_from_slice(&0x014c_u16.to_le_bytes());
+        for size in [0, 0x3f, 0x80, 0x85] {
+            assert_eq!(read_pe_arch(Cursor::new(&image[..size])), None);
+        }
+        image[0x80] = 0;
+        assert_eq!(read_pe_arch(Cursor::new(&image)), None);
+        image[0x80] = b'P';
+        image[0] = 0;
+        assert_eq!(read_pe_arch(Cursor::new(&image)), None);
+    }
 
     #[test]
     fn decodes_ui_languages_in_order_until_the_terminator() {

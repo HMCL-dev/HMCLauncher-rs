@@ -5,7 +5,8 @@ use std::process::Command;
 
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
 use crate::debug::log;
-use crate::win32::read_file_version;
+use crate::platform::Arch;
+use crate::win32::{read_executable_arch, read_file_version};
 
 mod discovery;
 
@@ -104,15 +105,16 @@ pub(crate) enum JavaSource {
     Registry,
 }
 
-/// A Java executable, its file version, and its discovery source.
+/// A discovered Java executable and its metadata.
 pub struct JavaRuntime {
     pub(crate) source: JavaSource,
     pub version: JavaVersion,
+    pub arch: Option<Arch>,
     pub executable_path: PathBuf,
 }
 
 impl JavaRuntime {
-    /// Read the version metadata for an existing Java executable.
+    /// Read the version and architecture of an existing Java executable.
     fn from_executable(executable_path: PathBuf, source: JavaSource) -> Self {
         let [major, minor, build, revision] =
             read_file_version(&executable_path).unwrap_or_default();
@@ -124,6 +126,7 @@ impl JavaRuntime {
                 build,
                 revision,
             },
+            arch: read_executable_arch(&executable_path),
             executable_path,
         }
     }

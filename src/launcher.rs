@@ -67,8 +67,9 @@ pub fn run() -> i32 {
         for runtime in &candidates {
             let _ = write!(
                 message,
-                "\n - Java {} ({:?}): {}",
+                "\n - Java {} [{}] ({:?}): {}",
                 runtime.version,
+                runtime.arch.map_or("unknown", Arch::display_name),
                 runtime.source,
                 runtime.executable_path.display()
             );

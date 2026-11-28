@@ -4,29 +4,19 @@ on:
   push:
   pull_request:
 
-jobs:
-  unix:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-      - name: Setup Rust
-        run: rustup toolchain install --profile minimal
-      - name: Test Linux
-        run: cargo test --locked --target x86_64-unknown-linux-gnu
-      - name: Check FreeBSD
-        run: cargo check --locked --target x86_64-unknown-freebsd
+permissions:
+  contents: read
 
-  build:
+env:
+  HMCL_VERSION: 3.17.3
+
+jobs:
+  windows:
     runs-on: windows-2022
-    permissions:
-      contents: write
     env:
       LAUNCHER_PATH: target\i686-win7-windows-msvc\release\HMCLauncher.exe
-      HMCL_VERSION: 3.17.3
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Get short SHA
         shell: pwsh
         run: echo "SHORT_SHA=$("${{ github.sha }}".Substring(0, 7))" >> $env:GITHUB_ENV
@@ -49,16 +39,16 @@ jobs:
         run: |
           $jarFileName = "HMCL-$env:HMCL_VERSION.jar"
           $downloadUrl = "https://github.com/HMCL-dev/HMCL/releases/download/v$env:HMCL_VERSION/$jarFileName"
-          
+
           Invoke-WebRequest -Uri $downloadUrl -OutFile "target\$jarFileName"
       - name: Create HMCL exe
         shell: pwsh
         run: |
           $exeBytes = [System.IO.File]::ReadAllBytes($env:LAUNCHER_PATH)
           $jarBytes = [System.IO.File]::ReadAllBytes("target\HMCL-$env:HMCL_VERSION.jar")
-          
+
           $mergedBytes = $exeBytes + $jarBytes
-          
+
           [System.IO.File]::WriteAllBytes("target\HMCL-$env:HMCL_VERSION.$env:SHORT_SHA.exe", $mergedBytes)
       - name: Upload HMCL exe
         uses: actions/upload-artifact@v7
@@ -66,10 +56,85 @@ jobs:
           name: HMCL.exe
           path: target\HMCL-${{ env.HMCL_VERSION }}.${{ env.SHORT_SHA }}.exe
           archive: false
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-musl
+          - arch: arm64
+            target: aarch64-unknown-linux-musl
+          - arch: riscv64
+            target: riscv64gc-unknown-linux-musl
+          - arch: loongarch64
+            target: loongarch64-unknown-linux-musl
+    env:
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      LAUNCHER_PATH: target/${{ matrix.target }}/release/HMCLauncher
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get short SHA
+        run: echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+      - name: Setup Rust
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add "$TARGET"
+      - name: Test Linux
+        if: matrix.arch == 'x86_64'
+        run: cargo test --release --locked --target "$TARGET"
+      - name: Build Linux launcher
+        run: cargo build --release --locked --target "$TARGET"
+      - name: Package Linux launchers
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/HMCL.jar" \
+            "https://github.com/HMCL-dev/HMCL/releases/download/v$HMCL_VERSION/HMCL-$HMCL_VERSION.jar"
+          mkdir dist
+          cp "$LAUNCHER_PATH" "dist/HMCLauncher-$SHORT_SHA-linux-$ARCH"
+          hmcl="dist/HMCL-$HMCL_VERSION.$SHORT_SHA-linux-$ARCH"
+          cat "$LAUNCHER_PATH" "$RUNNER_TEMP/HMCL.jar" > "$hmcl"
+          chmod +x "$hmcl"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/HMCLauncher-${{ env.SHORT_SHA }}-linux-${{ matrix.arch }}
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/HMCL-${{ env.HMCL_VERSION }}.${{ env.SHORT_SHA }}-linux-${{ matrix.arch }}
+          archive: false
+          if-no-files-found: error
+
+  freebsd:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Rust
+        run: rustup toolchain install --profile minimal
+      - name: Check FreeBSD
+        run: cargo check --locked --target x86_64-unknown-freebsd
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [linux, freebsd, windows]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+          skip-decompress: true
       - name: Create release
-        if: ${{ github.ref_type == 'tag' }}
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create $env:RELEASE_TAG $env:LAUNCHER_PATH --verify-tag
+        run: |
+          mv "dist/HMCLauncher-${GITHUB_SHA:0:7}.exe" dist/HMCLauncher.exe
+          gh release create "$GITHUB_REF_NAME" dist/HMCLauncher.exe dist/*-linux-* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag

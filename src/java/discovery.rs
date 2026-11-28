@@ -6,7 +6,7 @@ use super::{JavaRuntime, JavaSource};
 use crate::platform::{Arch, env_path, is_regular_file};
 use crate::win32::visit_subkey_strings;
 
-/// Collect Java candidates in discovery order. A nonempty `HMCL_JAVA_HOME` is exclusive.
+/// Collect Java candidates in discovery order, checking `HMCL_JAVA_HOME` first.
 /// Include older runtimes and executables with unknown versions.
 pub(crate) fn find_java_runtimes(
     workdir: &Path,
@@ -21,7 +21,6 @@ pub(crate) fn find_java_runtimes(
             hmcl_java_home.join("bin").join(java_executable_name),
             JavaSource::HmclJavaHome,
         );
-        return java_runtimes;
     }
 
     let bundled_jre = workdir

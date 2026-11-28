@@ -80,15 +80,18 @@ pub fn run() -> i32 {
         log!("{message}");
     }
 
-    candidates.retain(|runtime| {
-        matches!(
-            runtime.source,
-            JavaSource::HmclJavaHome | JavaSource::Bundled
-        ) || runtime.version.is_acceptable()
-    });
-    // Try the bundled JVM first, then newer versions, keeping discovery order for ties.
-    candidates
-        .sort_by_key(|runtime| Reverse((runtime.source == JavaSource::Bundled, runtime.version)));
+    if hmcl_java_home.is_some() {
+        // An explicit Java home is exclusive at launch time.
+        candidates.retain(|runtime| runtime.source == JavaSource::HmclJavaHome);
+    } else {
+        candidates.retain(|runtime| {
+            runtime.source == JavaSource::Bundled || runtime.version.is_acceptable()
+        });
+        // Try the bundled JVM first, then newer versions, keeping discovery order for ties.
+        candidates.sort_by_key(|runtime| {
+            Reverse((runtime.source == JavaSource::Bundled, runtime.version))
+        });
+    }
     for runtime in candidates {
         if launch_jvm(&runtime, &options) {
             return 0;

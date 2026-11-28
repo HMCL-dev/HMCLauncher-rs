@@ -13,9 +13,9 @@ pub enum OS {
 impl OS {
     /// Return the operating system targeted by this build.
     pub const fn current() -> Self {
-        #[cfg(windows)]
-        {
-            Self::Windows
+        cfg_select! {
+            windows => Self::Windows,
+            _ => compile_error!("Unsupported launcher target OS"),
         }
     }
 }

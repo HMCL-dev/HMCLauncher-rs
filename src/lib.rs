@@ -1,14 +1,11 @@
 //! Locate Java runtimes and launch HMCL from the executable's directory.
 #![allow(non_snake_case)]
 
-#[cfg(not(target_os = "windows"))]
-compile_error!("This crate only works on Windows");
+#[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
+compile_error!("Unsupported launcher target OS");
 
-#[cfg(windows)]
 mod debug;
-#[cfg(windows)]
 mod java;
-#[cfg(windows)]
 mod launcher;
 /// Language tags and the user's preferred UI locales.
 pub mod locale;
@@ -31,7 +28,6 @@ pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 =
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
 /// Return 0 once a JVM starts, or 1 if the launcher cannot start HMCL.
-#[cfg(windows)]
 pub fn run() -> i32 {
     launcher::run()
 }

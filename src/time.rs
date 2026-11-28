@@ -4,7 +4,7 @@ use std::fmt;
 
 /// A time of day with millisecond precision, without a date or time zone.
 /// Its display format is `HH:mm:ss.SSS` using a 24-hour clock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LocalTime {
     /// Hour on a 24-hour clock.
     hour: u16,
@@ -17,7 +17,7 @@ pub struct LocalTime {
 }
 
 impl LocalTime {
-    /// Read the current time of day in the system's local time zone.
+    /// Read the current local time of day, or midnight if the clock is unavailable.
     pub fn now() -> Self {
         cfg_select! {
             windows => {
@@ -36,7 +36,28 @@ impl LocalTime {
                     millisecond: time.wMilliseconds,
                 }
             }
-            _ => compile_error!("Unsupported platform for LocalTime::now()"),
+            unix => {
+                use std::mem::MaybeUninit;
+
+                let mut now = MaybeUninit::uninit();
+                if unsafe { libc::gettimeofday(now.as_mut_ptr(), std::ptr::null_mut()) } != 0 {
+                    return Self::default();
+                }
+                // gettimeofday filled the timeval on success.
+                let now = unsafe { now.assume_init() };
+                let mut local = MaybeUninit::uninit();
+                if unsafe { libc::localtime_r(&now.tv_sec, local.as_mut_ptr()) }.is_null() {
+                    return Self::default();
+                }
+                // localtime_r returned the initialized caller-owned buffer.
+                let local = unsafe { local.assume_init() };
+                Self {
+                    hour: local.tm_hour as u16,
+                    minute: local.tm_min as u16,
+                    second: local.tm_sec as u16,
+                    millisecond: (now.tv_usec / 1000) as u16,
+                }
+            }
         }
     }
 }

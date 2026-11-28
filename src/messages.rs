@@ -9,16 +9,21 @@ pub(crate) struct Messages {
     pub(crate) self_path_error: &'static str,
     /// Shown when the Java installation selected by `HMCL_JAVA_HOME` cannot launch HMCL.
     pub(crate) invalid_java_home: &'static str,
+    /// Shown when the JVM options cannot be split into arguments.
+    pub(crate) invalid_jvm_options: &'static str,
     /// Installation instructions for platforms without a Java download link.
     pub(crate) install_java_manually: &'static str,
     /// Confirmation shown before opening the platform's Java download page.
+    #[cfg(windows)]
     pub(crate) download_java_prompt: &'static str,
 }
 
 pub(crate) const EN: Messages = Messages {
+    invalid_jvm_options: "Invalid HMCL_JAVA_OPTS: unmatched quote or trailing backslash.",
     self_path_error: "Failed to get the exe path.",
     invalid_java_home: "The Java path specified by HMCL_JAVA_HOME is invalid. Please update it to a valid Java installation path or remove this environment variable.",
     install_java_manually: formatcp!("Please install Java {JAVA_MAJOR} or later and restart HMCL."),
+    #[cfg(windows)]
     download_java_prompt: formatcp!(
         "HMCL requires Java {JAVA_MAJOR} or later to run.\n\
          Click 'OK' to start downloading Java.\n\
@@ -27,9 +32,11 @@ pub(crate) const EN: Messages = Messages {
 };
 
 pub(crate) const ZH_HANS: Messages = Messages {
+    invalid_jvm_options: "HMCL_JAVA_OPTS 无效：引号未闭合或末尾有多余的反斜杠。",
     self_path_error: "获取程序路径失败。",
     invalid_java_home: "HMCL_JAVA_HOME 所指向的 Java 路径无效，请更新或删除该变量。\n",
     install_java_manually: formatcp!("请安装 Java {JAVA_MAJOR} 或更高版本，然后重新启动 HMCL。"),
+    #[cfg(windows)]
     download_java_prompt: formatcp!(
         "HMCL 需要 Java {JAVA_MAJOR} 或更高版本才能运行。\n\
          点击“确定”开始下载 Java。\n\
@@ -38,9 +45,11 @@ pub(crate) const ZH_HANS: Messages = Messages {
 };
 
 pub(crate) const ZH_HANT: Messages = Messages {
+    invalid_jvm_options: "HMCL_JAVA_OPTS 無效：引號未閉合或結尾有多餘的反斜線。",
     self_path_error: "無法取得啟動器的路徑。",
     invalid_java_home: "HMCL_JAVA_HOME 指定的 Java 路徑無效。請將此環境變數設為有效的 Java 安裝路徑，或移除此變數。",
     install_java_manually: formatcp!("請安裝 Java {JAVA_MAJOR} 或更新版本，然後重新啟動 HMCL。"),
+    #[cfg(windows)]
     download_java_prompt: formatcp!(
         "HMCL 需要 Java {JAVA_MAJOR} 或更新版本才能執行。\n\
          按一下「確定」即可開始下載 Java。\n\

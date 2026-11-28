@@ -11,6 +11,17 @@ pub fn is_regular_file(path: &std::path::Path) -> bool {
     })
 }
 
+/// Return whether the current user may execute the regular file at this path.
+#[cfg(unix)]
+pub(crate) fn is_executable_file(path: &std::path::Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    path.is_file()
+        && CString::new(path.as_os_str().as_bytes())
+            .is_ok_and(|name| unsafe { libc::access(name.as_ptr(), libc::X_OK) == 0 })
+}
+
 /// Read a nonempty path from the environment.
 pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
     env::var_os(name)
@@ -18,14 +29,16 @@ pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Select `java.exe` when stdout is available, or `javaw.exe` for a windowed launch.
-#[cfg(windows)]
+/// Return the Java executable name, selecting the windowed variant on Windows without stdout.
 pub const fn java_executable_name(has_stdout: bool) -> &'static str {
     cfg_select! {
         windows => {
             if has_stdout { "java.exe" } else { "javaw.exe" }
         }
-        _ => "java",
+        unix => {
+            let _ = has_stdout;
+            "java"
+        }
     }
 }
 
@@ -49,6 +62,20 @@ pub enum Arch {
 }
 
 impl Arch {
+    /// Map architecture names used in JDK release files to launcher architectures.
+    pub(crate) fn from_java_name(arch: &str) -> Option<Self> {
+        match arch {
+            "x86" | "i386" | "i486" | "i586" | "i686" => Some(Self::X86),
+            "x86_64" | "amd64" | "x64" => Some(Self::X86_64),
+            "arm" | "arm32" | "armhf" | "armv6l" | "armv7l" => Some(Self::ARM32),
+            "aarch64" | "arm64" => Some(Self::ARM64),
+            "riscv64" => Some(Self::RISCV64),
+            "loongarch64" => Some(Self::LOONGARCH64),
+            "mips64el" => Some(Self::MIPS64EL),
+            _ => None,
+        }
+    }
+
     /// Return the native host architecture, falling back to [`Self::target`] if unknown.
     pub fn current() -> Self {
         cfg_select! {
@@ -99,7 +126,6 @@ impl Arch {
     }
 }
 
-#[cfg(windows)]
 impl Arch {
     /// Return the HMCL-managed runtime directory name, if available for this platform.
     pub const fn hmcl_java_dir(self) -> Option<&'static str> {
@@ -110,7 +136,19 @@ impl Arch {
                 Self::ARM64 => "windows-arm64",
                 _ => return None,
             }),
-            _ => None,
+            target_os = "linux" => Some(match self {
+                Self::X86 => "linux-x86",
+                Self::X86_64 => "linux-x86_64",
+                Self::ARM32 => "linux-arm32",
+                Self::ARM64 => "linux-arm64",
+                Self::RISCV64 => "linux-riscv64",
+                Self::LOONGARCH64 => "linux-loongarch64",
+                Self::MIPS64EL => "linux-mips64el",
+            }),
+            target_os = "freebsd" => match self {
+                Self::X86_64 => Some("freebsd-x86_64"),
+                _ => None,
+            },
         }
     }
 
@@ -123,7 +161,16 @@ impl Arch {
                 Self::ARM64 => "https://docs.hmcl.net/downloads/windows/arm64.html",
                 _ => return None,
             }),
-            _ => None,
+            target_os = "linux" => Some(match self {
+                Self::X86 => "https://docs.hmcl.net/downloads/linux/x86.html",
+                Self::X86_64 => "https://docs.hmcl.net/downloads/linux/x86_64.html",
+                Self::ARM32 => "https://docs.hmcl.net/downloads/linux/arm32.html",
+                Self::ARM64 => "https://docs.hmcl.net/downloads/linux/arm64.html",
+                Self::RISCV64 => "https://docs.hmcl.net/downloads/linux/riscv64.html",
+                Self::LOONGARCH64 => "https://docs.hmcl.net/downloads/linux/loongarch64.html",
+                Self::MIPS64EL => return None,
+            }),
+            target_os = "freebsd" => None,
         }
     }
 }

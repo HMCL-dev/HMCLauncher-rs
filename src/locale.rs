@@ -18,7 +18,12 @@ impl Locale {
             windows => crate::win32::preferred_ui_languages()
                 .filter_map(Self::parse)
                 .collect(),
-            _ => Vec::new(),
+            unix => {
+                let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter()
+                    .filter_map(|name| std::env::var(name).ok())
+                    .find(|value| !value.is_empty());
+                unix_ui_locales(locale.as_deref(), std::env::var("LANGUAGE").ok().as_deref())
+            }
         }
     }
 
@@ -74,9 +79,42 @@ fn alpha_subtag(value: &str, length: usize) -> bool {
     value.len() == length && value.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
+/// Read gettext language preferences followed by the active POSIX message locale.
+#[cfg(unix)]
+fn unix_ui_locales(locale: Option<&str>, languages: Option<&str>) -> Vec<Locale> {
+    /// Strip the encoding and modifier from a POSIX locale such as `zh_TW.UTF-8`.
+    fn base_name(name: &str) -> &str {
+        name.split_once(['.', '@']).map_or(name, |(base, _)| base)
+    }
+    let locale = base_name(locale.unwrap_or("C"));
+    if matches!(locale, "C" | "POSIX") {
+        return Vec::new();
+    }
+    languages
+        .into_iter()
+        .flat_map(|names| names.split(':'))
+        .chain(std::iter::once(locale))
+        .map(base_name)
+        .take_while(|&name| !matches!(name, "C" | "POSIX"))
+        .filter_map(|name| Locale::parse(name.replace('_', "-")))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::Locale;
+
+    /// GNU preferences precede the normalized POSIX locale, except in the C locale.
+    #[cfg(unix)]
+    #[test]
+    fn reads_unix_ui_locales() {
+        let locales = super::unix_ui_locales(Some("en_US.UTF-8"), Some("zh_TW:zh_CN"));
+        assert_eq!(
+            locales,
+            ["zh-TW", "zh-CN", "en-US"].map(|tag| Locale::parse(tag).unwrap())
+        );
+        assert!(super::unix_ui_locales(Some("C.UTF-8"), Some("zh_TW")).is_empty());
+    }
 
     /// Script and region are recognized only in their BCP 47 positions.
     #[test]

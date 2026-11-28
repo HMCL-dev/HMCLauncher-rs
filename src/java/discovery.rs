@@ -3,8 +3,11 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use super::{JavaRuntime, JavaSource};
-use crate::platform::{Arch, env_path, is_regular_file};
-use crate::win32::visit_subkey_strings;
+#[cfg(unix)]
+use crate::platform::is_executable_file;
+#[cfg(windows)]
+use crate::platform::is_regular_file as is_executable_file;
+use crate::platform::{Arch, env_path};
 
 /// Collect Java candidates in discovery order, checking `HMCL_JAVA_HOME` first.
 /// Include older runtimes and executables with unknown versions.
@@ -31,11 +34,19 @@ pub(crate) fn find_java_runtimes(
 
     let managed_java_dir = arch
         .hmcl_java_dir()
-        .map(|name| Path::new(".hmcl").join("java").join(name));
+        .map(|name| Path::new("java").join(name));
     if let Some(dir) = &managed_java_dir {
+        #[cfg(windows)]
+        let local_home = workdir.join(".hmcl");
+        #[cfg(unix)]
+        let local_home = workdir.join(
+            env_path("HMCL_LOCAL_HOME")
+                .as_deref()
+                .unwrap_or(Path::new(".hmcl")),
+        );
         search_java_in_dir(
             &mut java_runtimes,
-            &workdir.join(dir),
+            &local_home.join(dir),
             java_executable_name,
             JavaSource::LauncherManagedDirectory,
         );
@@ -49,29 +60,63 @@ pub(crate) fn find_java_runtimes(
         );
     }
 
-    if let Some(dir) = managed_java_dir
-        && let Some(app_data) = env_path("APPDATA")
-    {
-        search_java_in_dir(
-            &mut java_runtimes,
-            &app_data.join(dir),
-            java_executable_name,
-            JavaSource::AppDataManagedDirectory,
-        );
+    if let Some(dir) = managed_java_dir {
+        #[cfg(windows)]
+        let user_home = env_path("APPDATA").map(|path| path.join(".hmcl"));
+        #[cfg(unix)]
+        let user_home = env_path("HMCL_USER_HOME")
+            .or_else(|| env_path("XDG_DATA_HOME").map(|path| path.join("hmcl")))
+            .or_else(|| env::home_dir().map(|home| home.join(".local/share/hmcl")))
+            .map(|path| workdir.join(path));
+        if let Some(user_home) = user_home {
+            search_java_in_dir(
+                &mut java_runtimes,
+                &user_home.join(dir),
+                java_executable_name,
+                #[cfg(windows)]
+                JavaSource::AppDataManagedDirectory,
+                #[cfg(unix)]
+                JavaSource::UserManagedDirectory,
+            );
+        }
     }
 
     if let Some(path) = env::var_os("PATH") {
         search_java_in_path(&mut java_runtimes, &path, java_executable_name);
     }
 
+    #[cfg(windows)]
     search_installed_java(&mut java_runtimes, arch, java_executable_name);
+    #[cfg(target_os = "linux")]
+    search_java_in_dir(
+        &mut java_runtimes,
+        Path::new("/usr/lib/jvm"),
+        java_executable_name,
+        JavaSource::SystemDirectory,
+    );
+    #[cfg(target_os = "freebsd")]
+    if let Ok(entries) = fs::read_dir("/usr/local") {
+        for entry in entries.flatten() {
+            if entry.file_name().as_encoded_bytes().starts_with(b"openjdk") {
+                try_add_java(
+                    &mut java_runtimes,
+                    entry.path().join("bin").join(java_executable_name),
+                    JavaSource::SystemDirectory,
+                );
+            }
+        }
+    }
 
     java_runtimes
 }
 
-/// Add a regular file unless its exact path is already listed.
+/// Add a Java executable once, resolving symlinks and relative paths on Unix.
 fn try_add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
-    if !is_regular_file(&executable)
+    #[cfg(unix)]
+    let Ok(executable) = executable.canonicalize() else {
+        return;
+    };
+    if !is_executable_file(&executable)
         || runtimes
             .iter()
             .any(|item| item.executable_path.as_os_str() == executable.as_os_str())
@@ -101,6 +146,7 @@ fn search_java_in_dir(
 }
 
 /// Trim surrounding Unicode whitespace while preserving the path's original encoding.
+#[cfg(windows)]
 fn trim_path_entry(entry: &OsStr) -> &Path {
     let text = entry.to_string_lossy();
     let rest = text.trim_start();
@@ -114,29 +160,38 @@ fn trim_path_entry(entry: &OsStr) -> &Path {
     Path::new(trimmed)
 }
 
-/// Probe nonempty PATH entries outside Oracle's shared shim directory.
+/// Probe PATH in order, skipping empty entries and Oracle's shared shim on Windows.
 fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr, java_executable_name: &str) {
-    const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
     for entry in env::split_paths(path) {
-        let directory = trim_path_entry(entry.as_os_str());
-        if directory.as_os_str().is_empty() {
-            continue;
-        }
-        let executable = directory.join(java_executable_name);
-        if executable
-            .as_os_str()
-            .as_encoded_bytes()
-            .windows(ORACLE_JAVA.len())
-            .any(|part| part == ORACLE_JAVA)
-        {
-            continue;
-        }
+        #[cfg(windows)]
+        let executable = {
+            const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
+            let directory = trim_path_entry(entry.as_os_str());
+            if directory.as_os_str().is_empty() {
+                continue;
+            }
+            let executable = directory.join(java_executable_name);
+            if executable
+                .as_os_str()
+                .as_encoded_bytes()
+                .windows(ORACLE_JAVA.len())
+                .any(|part| part == ORACLE_JAVA)
+            {
+                continue;
+            }
+            executable
+        };
+        #[cfg(unix)]
+        let executable = entry.join(java_executable_name);
         try_add_java(result, executable, JavaSource::Path);
     }
 }
 
 /// Search vendor directories under Program Files and the machine-wide JavaSoft registry keys.
+#[cfg(windows)]
 fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executable_name: &str) {
+    use crate::win32::visit_subkey_strings;
+
     const VENDORS: [&str; 7] = [
         "Java",
         "Microsoft",
@@ -174,7 +229,7 @@ fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executa
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use std::ffi::OsString;
@@ -189,5 +244,44 @@ mod tests {
             OsString::from_wide(&[0xD800])
         );
         assert_eq!(trim_path_entry(OsStr::new("  ")), Path::new(""));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+
+    /// A PATH symlink retains its source and resolves metadata from the real executable's home.
+    #[test]
+    fn finds_executable_symlinks_once_and_skips_nonexecutable_files() {
+        let root = env::temp_dir().join(format!("hmcl-java-discovery-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let home = root.join("jdk");
+        let bin = home.join("bin");
+        let shim = root.join("shim ");
+        let blocked = root.join("blocked");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir(&shim).unwrap();
+        fs::create_dir(&blocked).unwrap();
+        let java = bin.join("java");
+        fs::write(&java, b"#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&java, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(home.join("release"), "JAVA_VERSION=\"21.0.7\"\n").unwrap();
+        symlink(&java, shim.join("java")).unwrap();
+        fs::write(blocked.join("java"), b"").unwrap();
+        fs::set_permissions(blocked.join("java"), fs::Permissions::from_mode(0o600)).unwrap();
+
+        let mut found = Vec::new();
+        let path = env::join_paths([blocked, shim]).unwrap();
+        search_java_in_path(&mut found, &path, "java");
+        try_add_java(&mut found, java.clone(), JavaSource::JavaHome);
+        let expected_path = java.canonicalize().unwrap();
+        fs::remove_dir_all(root).unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].source, JavaSource::Path);
+        assert_eq!(found[0].executable_path, expected_path);
+        assert_eq!(found[0].version.to_string(), "21.0.7.0");
     }
 }

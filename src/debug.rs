@@ -5,9 +5,10 @@ use crate::time::LocalTime;
 
 /// Write a timestamped launcher message to stdout, ignoring write failures.
 pub(crate) fn log_fmt(args: fmt::Arguments<'_>) {
+    let newline = if cfg!(windows) { "\r\n" } else { "\n" };
     let _ = write!(
         io::stdout().lock(),
-        "[{}] [HMCLauncher] {args}\r\n",
+        "[{}] [HMCLauncher] {args}{newline}",
         LocalTime::now()
     );
 }

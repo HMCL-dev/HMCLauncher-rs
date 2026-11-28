@@ -5,6 +5,19 @@ on:
   pull_request:
 
 jobs:
+  unix:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - name: Setup Rust
+        run: rustup toolchain install --profile minimal
+      - name: Test Linux
+        run: cargo test --locked --target x86_64-unknown-linux-gnu
+      - name: Check FreeBSD
+        run: cargo check --locked --target x86_64-unknown-freebsd
+
   build:
     runs-on: windows-2022
     permissions:
@@ -23,7 +36,7 @@ jobs:
       - name: Build HMCLauncher
         shell: pwsh
         run: |
-          cargo build --release --locked
+          cargo build --release --locked --target i686-win7-windows-msvc
           Copy-Item -Path $env:LAUNCHER_PATH -Destination target\HMCLauncher-${{ env.SHORT_SHA }}.exe
       - name: Upload HMCLauncher exe
         uses: actions/upload-artifact@v7

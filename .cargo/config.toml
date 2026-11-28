@@ -1,8 +1,5 @@
 include = [{ path = "local.toml", optional = true }]
 
-[build]
-target = "i686-win7-windows-msvc"
-
 [env]
 HMCL_EXPECTED_JAVA_MAJOR_VERSION = "17"
 

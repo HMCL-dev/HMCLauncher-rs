@@ -4,17 +4,27 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use crate::HMCL_LAUNCHER_VERSION;
-use crate::debug::{is_verbose, log, set_verbose_output, verbose};
-use crate::java::{JavaList, JavaOptions, search_java_in_dir, search_java_in_path};
-use crate::platform::{Arch, get_self_path, is_regular_file};
-use crate::win32::debug::attach_console;
-use crate::win32::java::{launch_jvm, search_java_in_program_files, search_java_in_registry};
-use crate::win32::ui::{offer_java_download, show_invalid_java_home, show_self_path_error};
+use crate::debug::{attach_console, is_verbose, log, set_verbose_output, verbose};
+use crate::java::windows::{search_java_in_program_files, search_java_in_registry};
+use crate::java::{JavaList, JavaOptions, launch_jvm, search_java_in_dir, search_java_in_path};
+use crate::messages;
+use crate::platform::{Arch, get_self_path, is_regular_file, ui};
 
 fn env_path(name: &str) -> Option<PathBuf> {
     env::var_os(name)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
+}
+
+fn offer_java_download(arch: Arch) {
+    let messages = messages::current();
+    let text = format!(
+        "{}\n{}",
+        messages.java_required, messages.download_java_prompt
+    );
+    if ui::confirm(&text) {
+        ui::open_url(arch.download_link());
+    }
 }
 
 /// Execute the launcher flow and return a WinMain-style exit code.
@@ -34,7 +44,7 @@ pub fn run() -> i32 {
 
     let Some(self_path) = get_self_path() else {
         log!("Failed to get self path");
-        show_self_path_error();
+        ui::show_error(messages::current().self_path_error);
         return 1;
     };
 
@@ -68,7 +78,7 @@ pub fn run() -> i32 {
         } else {
             log!("Invalid HMCL_JAVA_HOME: {}", hmcl_java_home.display());
         }
-        show_invalid_java_home();
+        ui::show_error(messages::current().invalid_java_home);
         return 1;
     } else {
         verbose!("HMCL_JAVA_HOME: Not Found");

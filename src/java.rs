@@ -3,16 +3,44 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+use self::windows::{java_from_path_entry, read_java_version};
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
-use crate::debug::verbose;
+use crate::debug::{log, verbose};
 use crate::platform::is_regular_file;
-use crate::win32::java::{java_from_path_entry, read_java_version};
+use crate::platform::process::{self, Argument};
+
+#[cfg(windows)]
+pub(crate) mod windows;
 
 /// Collect the filesystem and JVM options needed to launch HMCL.
 pub struct JavaOptions {
     pub workdir: PathBuf,
     pub jar_path: PathBuf,
     pub jvm_options: Option<OsString>,
+}
+
+/// Start HMCL in a new JVM and report whether the process was created.
+pub(crate) fn launch_jvm(java_executable: &Path, options: &JavaOptions) -> bool {
+    const DEFAULT_JVM_OPTIONS: &str = "-Xmx1G -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=15";
+    let jvm_options = options
+        .jvm_options
+        .as_deref()
+        .unwrap_or(OsStr::new(DEFAULT_JVM_OPTIONS));
+    let arguments = [
+        Argument::Raw(jvm_options),
+        Argument::Raw(OsStr::new("-jar")),
+        Argument::File(&options.jar_path),
+    ];
+    let launched = process::spawn(java_executable, &arguments, &options.workdir);
+    if launched {
+        log!(
+            "Successfully launched HMCL with {}",
+            java_executable.display()
+        );
+    } else {
+        log!("Failed to launch HMCL with {}", java_executable.display());
+    }
+    launched
 }
 
 /// Represent a four-part Java executable version extracted from PE metadata.

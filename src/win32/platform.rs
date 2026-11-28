@@ -1,17 +1,23 @@
 use core::mem::zeroed;
 use std::os::windows::fs::MetadataExt;
 use std::path::Path;
-use windows_sys::Win32::Foundation::HMODULE;
+use windows_sys::Win32::Foundation::{HMODULE, SYSTEMTIME};
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::SystemInformation::{
-    GetNativeSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
+    GetLocalTime, GetNativeSystemInfo, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
     PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64, SYSTEM_INFO,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
-use windows_sys::core::{PCWSTR, s, w};
+use windows_sys::core::{s, w};
 
 use crate::platform::Arch;
+
+pub(crate) fn local_time() -> (u16, u16, u16, u16) {
+    let mut time: SYSTEMTIME = unsafe { zeroed() };
+    unsafe { GetLocalTime(&mut time) };
+    (time.wHour, time.wMinute, time.wSecond, time.wMilliseconds)
+}
 
 impl Arch {
     /// Detect the native system architecture while staying compatible with
@@ -59,24 +65,6 @@ impl Arch {
                 PROCESSOR_ARCHITECTURE_AMD64 => Self::X86_64,
                 _ => Self::X86,
             }
-        }
-    }
-
-    /// Return the HMCL-managed runtime directory name for this architecture.
-    pub fn hmcl_java_dir(self) -> &'static str {
-        match self {
-            Self::ARM64 => "windows-arm64",
-            Self::X86_64 => "windows-x86_64",
-            Self::X86 => "windows-x86",
-        }
-    }
-
-    /// Return the HMCL download page for this architecture.
-    pub fn download_link(self) -> PCWSTR {
-        match self {
-            Self::ARM64 => w!("https://docs.hmcl.net/downloads/windows/arm64.html"),
-            Self::X86_64 => w!("https://docs.hmcl.net/downloads/windows/x86_64.html"),
-            Self::X86 => w!("https://docs.hmcl.net/downloads/windows/x86.html"),
         }
     }
 }

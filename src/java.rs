@@ -1,11 +1,12 @@
 use core::fmt::{self, Display, Formatter};
-use std::ffi::OsString;
-use std::path::PathBuf;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
-use crate::win32::debug::log_verbose_fmt;
-use crate::win32::java::read_java_version;
-use crate::win32::platform::is_regular_file;
+use crate::debug::log_verbose_fmt;
+use crate::platform::is_regular_file;
+use crate::win32::java::{java_from_path_entry, read_java_version};
 
 /// Collect the filesystem and JVM options needed to launch HMCL.
 pub struct JavaOptions {
@@ -111,5 +112,32 @@ impl JavaList {
     pub fn sort_by_version(&mut self) {
         self.runtimes
             .sort_by(|left, right| left.version.cmp(&right.version));
+    }
+}
+
+/// Search one directory for subdirectories that look like Java homes.
+pub(crate) fn search_java_in_dir(
+    result: &mut JavaList,
+    basedir: &Path,
+    java_executable_name: &str,
+) {
+    log_verbose_fmt(format_args!(
+        "Searching in directory: {}",
+        basedir.display()
+    ));
+    if let Ok(entries) = fs::read_dir(basedir) {
+        for entry in entries.flatten() {
+            result.try_add(entry.path().join("bin").join(java_executable_name));
+        }
+    }
+}
+
+/// Probe each PATH entry for a Java executable.
+pub(crate) fn search_java_in_path(result: &mut JavaList, path: &OsStr, java_executable_name: &str) {
+    for entry in env::split_paths(path) {
+        if let Some(executable) = java_from_path_entry(&entry, java_executable_name) {
+            log_verbose_fmt(format_args!("Checking {}", executable.display()));
+            result.try_add(executable);
+        }
     }
 }

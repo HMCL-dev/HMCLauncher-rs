@@ -4,13 +4,11 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use crate::HMCL_LAUNCHER_VERSION;
-use crate::java::{JavaList, JavaOptions};
-use crate::win32::debug::{self, attach_console, log_fmt, log_verbose_fmt, set_verbose_output};
-use crate::win32::java::{
-    launch_jvm, search_java_in_dir, search_java_in_path, search_java_in_program_files,
-    search_java_in_registry,
-};
-use crate::win32::platform::{Arch, get_self_path, is_regular_file};
+use crate::debug::{self, log_fmt, log_verbose_fmt, set_verbose_output};
+use crate::java::{JavaList, JavaOptions, search_java_in_dir, search_java_in_path};
+use crate::platform::{Arch, get_self_path, is_regular_file};
+use crate::win32::debug::attach_console;
+use crate::win32::java::{launch_jvm, search_java_in_program_files, search_java_in_registry};
 use crate::win32::ui::{offer_java_download, show_invalid_java_home, show_self_path_error};
 
 fn env_path(name: &str) -> Option<PathBuf> {

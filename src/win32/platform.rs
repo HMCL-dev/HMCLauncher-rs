@@ -1,14 +1,12 @@
 use core::mem::zeroed;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::{
     ERROR_SUCCESS, GetLastError, HMODULE, MAX_PATH, SetLastError,
 };
-use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW,
-    INVALID_FILE_ATTRIBUTES,
-};
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::SystemInformation::{
@@ -18,21 +16,8 @@ use windows_sys::Win32::System::SystemInformation::{
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::core::{PCWSTR, s, w};
 
-use super::wide::{WideString, wide_null};
-
-/// Hold the launcher's working directory and the file name passed to
-/// `java -jar`.
-pub struct SelfPath {
-    pub workdir: PathBuf,
-    pub jar_path: PathBuf,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Arch {
-    X86,
-    X86_64,
-    ARM64,
-}
+use super::wide::WideString;
+use crate::platform::Arch;
 
 impl Arch {
     /// Detect the native system architecture while staying compatible with
@@ -83,16 +68,6 @@ impl Arch {
         }
     }
 
-    /// Return the bundled runtime directory name that matches this
-    /// architecture.
-    pub fn bundled_jre_dir(self) -> &'static str {
-        match self {
-            Self::ARM64 => "jre-arm64",
-            Self::X86_64 => "jre-x64",
-            Self::X86 => "jre-x86",
-        }
-    }
-
     /// Return the HMCL-managed runtime directory name for this architecture.
     pub fn hmcl_java_dir(self) -> &'static str {
         match self {
@@ -110,25 +85,6 @@ impl Arch {
             Self::X86 => w!("https://docs.hmcl.net/downloads/windows/x86.html"),
         }
     }
-
-    /// Return a short human-readable architecture name for logs.
-    pub fn display_name(self) -> &'static str {
-        match self {
-            Self::ARM64 => "arm64",
-            Self::X86_64 => "x86-64",
-            Self::X86 => "x86",
-        }
-    }
-}
-
-/// Split the launcher's full module path into its working directory and file
-/// name.
-pub fn get_self_path() -> Option<SelfPath> {
-    let path = std::env::current_exe().ok()?;
-    Some(SelfPath {
-        workdir: path.parent()?.to_owned(),
-        jar_path: PathBuf::from(path.file_name()?),
-    })
 }
 
 /// Read an environment variable into owned UTF-16 storage.
@@ -178,11 +134,7 @@ pub fn get_env_path(name: PCWSTR) -> Option<PathBuf> {
 
 /// Treat only ordinary filesystem files as valid launcher targets.
 pub fn is_regular_file(path: &Path) -> bool {
-    let Some(path) = wide_null(path.as_os_str()) else {
-        return false;
-    };
-    let attributes = unsafe { GetFileAttributesW(path.as_ptr()) };
-    attributes != INVALID_FILE_ATTRIBUTES
-        && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0
-        && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.is_file() && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+    })
 }

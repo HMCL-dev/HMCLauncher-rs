@@ -1,5 +1,4 @@
-use core::char::{REPLACEMENT_CHARACTER, decode_utf16};
-use core::fmt::{self, Display, Formatter, Write};
+use core::fmt::{self, Write};
 use core::ptr::{self, NonNull};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
@@ -205,19 +204,6 @@ impl Write for WideString {
         } else {
             Err(fmt::Error)
         }
-    }
-}
-
-/// Render a borrowed UTF-16 slice through Rust's formatting traits.
-pub struct WideDisplay<'a>(pub &'a [u16]);
-
-impl Display for WideDisplay<'_> {
-    /// Decode UTF-16 for diagnostics, replacing invalid surrogate pairs.
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        for result in decode_utf16(self.0.iter().copied()) {
-            formatter.write_char(result.unwrap_or(REPLACEMENT_CHARACTER))?;
-        }
-        Ok(())
     }
 }
 

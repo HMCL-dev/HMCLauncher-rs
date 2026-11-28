@@ -4,14 +4,14 @@
 compile_error!("This crate only works on Windows");
 
 #[cfg(windows)]
+mod debug;
+#[cfg(windows)]
 mod java;
 #[cfg(windows)]
 mod launcher;
+pub mod platform;
 #[cfg(windows)]
 mod win32;
-
-#[cfg(windows)]
-pub use win32::platform;
 
 /// The minimum required Java major version.
 pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 = 17;

@@ -1,8 +1,6 @@
 use core::mem::{size_of, zeroed};
 use core::ptr;
-use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME};
@@ -18,9 +16,9 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::core::w;
 
-use super::debug::{log_fmt, log_verbose_fmt};
 use super::wide::wide_null;
-use crate::java::{JavaList, JavaOptions, JavaVersion};
+use crate::debug::{log_fmt, log_verbose_fmt};
+use crate::java::{JavaList, JavaOptions, JavaVersion, search_java_in_dir};
 
 /// Read the PE version resource from a Java executable.
 pub(crate) fn read_java_version(path: &Path) -> JavaVersion {
@@ -116,23 +114,6 @@ pub(crate) fn launch_jvm(java_executable_path: &Path, options: &JavaOptions) -> 
             java_executable_path.display()
         ));
         false
-    }
-}
-
-/// Search one directory for subdirectories that look like Java homes.
-pub(crate) fn search_java_in_dir(
-    result: &mut JavaList,
-    basedir: &Path,
-    java_executable_name: &str,
-) {
-    log_verbose_fmt(format_args!(
-        "Searching in directory: {}",
-        basedir.display()
-    ));
-    if let Ok(entries) = fs::read_dir(basedir) {
-        for entry in entries.flatten() {
-            result.try_add(entry.path().join("bin").join(java_executable_name));
-        }
     }
 }
 
@@ -280,28 +261,24 @@ fn trim_path_entry(entry: &OsStr) -> &Path {
     Path::new(trimmed)
 }
 
-/// Parse `%PATH%` and test each directory for a directly accessible Java
-/// executable.
-pub(crate) fn search_java_in_path(result: &mut JavaList, path: &OsStr, java_executable_name: &str) {
+/// Return a Java candidate for a nonempty PATH entry outside Oracle's shared shim directory.
+pub(crate) fn java_from_path_entry(entry: &Path, java_executable_name: &str) -> Option<PathBuf> {
     const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
-    for entry in env::split_paths(path) {
-        let directory = trim_path_entry(entry.as_os_str());
-        if directory.as_os_str().is_empty() {
-            continue;
-        }
-        let executable = directory.join(java_executable_name);
-        if executable
-            .as_os_str()
-            .as_encoded_bytes()
-            .windows(ORACLE_JAVA.len())
-            .any(|part| part == ORACLE_JAVA)
-        {
-            log_verbose_fmt(format_args!("Ignore Oracle Java {}", executable.display()));
-        } else {
-            log_verbose_fmt(format_args!("Checking {}", executable.display()));
-            result.try_add(executable);
-        }
+    let directory = trim_path_entry(entry.as_os_str());
+    if directory.as_os_str().is_empty() {
+        return None;
     }
+    let executable = directory.join(java_executable_name);
+    if executable
+        .as_os_str()
+        .as_encoded_bytes()
+        .windows(ORACLE_JAVA.len())
+        .any(|part| part == ORACLE_JAVA)
+    {
+        log_verbose_fmt(format_args!("Ignore Oracle Java {}", executable.display()));
+        return None;
+    }
+    Some(executable)
 }
 
 #[cfg(test)]

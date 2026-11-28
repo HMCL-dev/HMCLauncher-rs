@@ -12,11 +12,17 @@ use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::core::{s, w};
 
 use crate::platform::Arch;
+use crate::time::LocalTime;
 
-pub(crate) fn local_time() -> (u16, u16, u16, u16) {
+pub(crate) fn local_time() -> LocalTime {
     let mut time: SYSTEMTIME = unsafe { zeroed() };
     unsafe { GetLocalTime(&mut time) };
-    (time.wHour, time.wMinute, time.wSecond, time.wMilliseconds)
+    LocalTime {
+        hour: time.wHour,
+        minute: time.wMinute,
+        second: time.wSecond,
+        millisecond: time.wMilliseconds,
+    }
 }
 
 /// Detect the native system architecture while staying compatible with Windows 7.

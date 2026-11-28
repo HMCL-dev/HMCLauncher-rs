@@ -1,7 +1,7 @@
 #[cfg(windows)]
 pub use crate::win32::platform::is_regular_file;
 #[cfg(windows)]
-pub(crate) use crate::win32::{console::Console, platform::local_time, process, ui};
+pub(crate) use crate::win32::{console::Console, process, ui};
 
 /// An operating system supported by the launcher.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

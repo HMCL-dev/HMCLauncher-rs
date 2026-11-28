@@ -1,7 +1,8 @@
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::platform::{Console, local_time};
+use crate::platform::Console;
+use crate::time::LocalTime;
 
 static VERBOSE_OUTPUT: AtomicBool = AtomicBool::new(false);
 
@@ -9,9 +10,9 @@ pub(crate) fn log_fmt(args: fmt::Arguments<'_>) {
     let Some(console) = Console::current() else {
         return;
     };
-    let (hour, minute, second, millis) = local_time();
     console.write(format_args!(
-        "[{hour:02}:{minute:02}:{second:02}.{millis:03}] [HMCLauncher] {args}\r\n"
+        "[{}] [HMCLauncher] {args}\r\n",
+        LocalTime::now()
     ));
 }
 

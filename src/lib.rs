@@ -12,6 +12,7 @@ mod launcher;
 pub mod locale;
 mod messages;
 pub mod platform;
+pub mod time;
 #[cfg(windows)]
 mod win32;
 

@@ -43,9 +43,30 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RC_{}", target.replace('-', "_"));
     println!("cargo:rustc-env=HMCL_LAUNCHER_VERSION={version}");
 
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+    if cfg!(all(windows, target_env = "msvc")) && target == "i686-win7-windows-gnu" {
+        compile_mingw_resources(&target, &macros);
+    } else if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile(RESOURCE_FILE, &macros)
             .manifest_optional()
             .unwrap();
     }
+}
+
+/// Produce the i686 COFF object MinGW needs when embed-resource would use MSVC's rc.exe.
+fn compile_mingw_resources(target: &str, macros: &[String]) {
+    let windres = std::env::var_os(format!("RC_{target}"))
+        .or_else(|| std::env::var_os(format!("RC_{}", target.replace('-', "_"))))
+        .or_else(|| std::env::var_os("RC"))
+        .unwrap_or_else(|| "windres".into());
+    let out_dir = std::env::var_os("OUT_DIR").expect("OUT_DIR is not set by Cargo");
+    let object = std::path::PathBuf::from(out_dir).join("HMCL.o");
+    let status = std::process::Command::new(&windres)
+        .args(["-I", "resources", "-F", "pe-i386", "-O", "coff"])
+        .args(macros.iter().map(|value| format!("-D{value}")))
+        .arg(RESOURCE_FILE)
+        .arg(&object)
+        .status()
+        .unwrap_or_else(|err| panic!("Failed to run {windres:?}: {err}"));
+    assert!(status.success(), "{windres:?} exited with {status}");
+    println!("cargo:rustc-link-arg-bins={}", object.display());
 }

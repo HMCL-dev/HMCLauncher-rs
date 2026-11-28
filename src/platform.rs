@@ -83,6 +83,25 @@ impl Arch {
     pub fn current() -> Self {
         cfg_select! {
             windows => windows::detect_native_arch(),
+            all(target_os = "macos", target_arch = "x86_64") => {
+                let mut translated: libc::c_int = 0;
+                let mut size = std::mem::size_of_val(&translated);
+                // Rosetta sets this flag for x86-64 processes running on Apple silicon.
+                let status = unsafe {
+                    libc::sysctlbyname(
+                        c"sysctl.proc_translated".as_ptr(),
+                        (&raw mut translated).cast(),
+                        &mut size,
+                        std::ptr::null_mut(),
+                        0,
+                    )
+                };
+                if status == 0 && translated == 1 {
+                    Self::ARM64
+                } else {
+                    Self::target()
+                }
+            }
             _ => Self::target(),
         }
     }
@@ -349,7 +368,7 @@ mod tests {
         }
     }
 
-    /// Both slices of the universal launcher map to their own HMCL Java resources.
+    /// Each supported Mac architecture maps to its own HMCL Java resources.
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_java_resources_match_each_architecture() {

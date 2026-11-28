@@ -42,7 +42,8 @@ pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 =
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
 /// Start HMCL with the first Java candidate that can be launched.
-/// Return zero once the JVM process starts, or one if startup fails.
+/// On success, the JVM replaces the launcher on Linux. Other platforms return zero.
+/// Return one if startup fails.
 pub fn run() -> i32 {
     let has_stdout = init_stdout();
     let arch = Arch::current();

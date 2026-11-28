@@ -15,7 +15,7 @@ pub static NvOptimusEnablement: u32 = 1;
 #[unsafe(no_mangle)]
 pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 
-/// Exit with the launcher's status as soon as the JVM starts or startup fails.
+/// Run the launcher and forward its exit status.
 fn main() {
     std::process::exit(hmclauncher::run());
 }

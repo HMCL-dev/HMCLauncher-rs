@@ -6,7 +6,6 @@ compile_error!("Unsupported launcher target OS");
 
 mod debug;
 mod java;
-mod launcher;
 /// Language tags and the user's preferred UI locales.
 pub mod locale;
 mod messages;
@@ -18,6 +17,15 @@ mod ui;
 #[cfg(windows)]
 mod win32;
 
+use core::cmp::Reverse;
+use core::fmt::Write;
+use std::env;
+use std::path::Path;
+
+use crate::debug::log;
+use crate::java::{JavaOptions, JavaSource, find_java_runtimes, launch_jvm};
+use crate::platform::{Arch, env_path, java_executable_name};
+
 /// Minimum Java major version for launching with an installation outside the bundle or `HMCL_JAVA_HOME`.
 pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 =
     match u16::from_str_radix(env!("HMCL_EXPECTED_JAVA_MAJOR_VERSION"), 10) {
@@ -28,7 +36,119 @@ pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 =
 /// Expose the build-script-generated launcher version string to the runtime.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
-/// Return 0 once a JVM starts, or 1 if the launcher cannot start HMCL.
+/// Start HMCL with the first Java candidate that can be launched.
+/// Return zero once the JVM process starts, or one if startup fails.
 pub fn run() -> i32 {
-    launcher::run()
+    let has_stdout = init_stdout();
+    let arch = Arch::current();
+
+    let self_path = match env::current_exe() {
+        Ok(path) => path,
+        Err(error) => {
+            log!("Failed to get the executable path: {error}");
+            ui::show_error(messages::current().self_path_error);
+            return 1;
+        }
+    };
+    let (Some(workdir), Some(file_name)) = (self_path.parent(), self_path.file_name()) else {
+        log!("Invalid executable path: {}", self_path.display());
+        ui::show_error(messages::current().self_path_error);
+        return 1;
+    };
+
+    log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
+    log!("System Architecture: {}", arch.display_name());
+    log!("Working directory: {}", workdir.display());
+    log!("EXE File: {}", self_path.display());
+    let jvm_options = env::var_os("HMCL_JAVA_OPTS");
+    if let Some(raw) = &jvm_options {
+        log!("JVM Options: {}", raw.display());
+    }
+    let Some(options) = JavaOptions::new(workdir, Path::new(file_name), jvm_options) else {
+        ui::show_error(messages::current().invalid_jvm_options);
+        return 1;
+    };
+
+    let hmcl_java_home = env_path("HMCL_JAVA_HOME");
+    let mut candidates = find_java_runtimes(
+        workdir,
+        arch,
+        java_executable_name(has_stdout),
+        hmcl_java_home.as_deref(),
+    );
+    if candidates.is_empty() {
+        log!("No Java runtime found.");
+    } else {
+        let mut message = format!("Finished Java lookup, found {}", candidates.len());
+        for runtime in &candidates {
+            let _ = write!(
+                message,
+                "\n - Java {} [{}] ({:?}): {}",
+                runtime.version,
+                runtime.arch.map_or("unknown", Arch::display_name),
+                runtime.source,
+                runtime.executable_path.display()
+            );
+        }
+        log!("{message}");
+    }
+
+    if hmcl_java_home.is_some() {
+        // An explicit Java home is exclusive at launch time.
+        candidates.retain(|runtime| runtime.source == JavaSource::HmclJavaHome);
+    } else {
+        candidates.retain(|runtime| {
+            runtime.source == JavaSource::Bundled || runtime.version.is_acceptable()
+        });
+        // Try the bundled JVM first, then newer versions, keeping discovery order for ties.
+        candidates.sort_by_key(|runtime| {
+            Reverse((runtime.source == JavaSource::Bundled, runtime.version))
+        });
+    }
+    for runtime in candidates {
+        if launch_jvm(&runtime, &options) {
+            return 0;
+        }
+    }
+
+    if hmcl_java_home.is_some() {
+        ui::show_error(messages::current().invalid_java_home);
+    } else {
+        ui::offer_java_download(arch.download_link());
+    }
+    1
+}
+
+/// Keep inherited stdout or try the parent console on Windows.
+fn init_stdout() -> bool {
+    cfg_select! {
+        windows => {
+            use std::io::{self, IsTerminal, Write};
+            use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+            use windows_sys::Win32::Storage::FileSystem::{
+                FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType,
+            };
+            use windows_sys::Win32::System::Console::{
+                ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+            };
+
+            let has_stdout = || {
+                let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+                !handle.is_null()
+                    && handle != INVALID_HANDLE_VALUE
+                    && matches!(
+                        unsafe { GetFileType(handle) },
+                        FILE_TYPE_CHAR | FILE_TYPE_DISK | FILE_TYPE_PIPE
+                    )
+            };
+            if has_stdout() {
+                return true;
+            }
+            if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 && io::stdout().is_terminal() {
+                let _ = writeln!(io::stdout().lock());
+            }
+            has_stdout()
+        }
+        unix => true,
+    }
 }

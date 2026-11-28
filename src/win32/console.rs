@@ -1,59 +1,30 @@
-use core::fmt::{self, Write};
-use core::ptr;
-use std::sync::atomic::{AtomicPtr, Ordering};
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+use std::io::{self, IsTerminal, Write};
+use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType,
+};
 use windows_sys::Win32::System::Console::{
-    ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE, WriteConsoleW,
+    ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
 };
 
-static CONSOLE_OUTPUT: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(ptr::null_mut());
-
-struct ConsoleBuffer(Vec<u16>);
-
-impl Write for ConsoleBuffer {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        self.0.extend(text.encode_utf16());
-        Ok(())
-    }
+/// Returns whether stdout refers to a character device, file, or pipe.
+fn has_stdout() -> bool {
+    let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    !handle.is_null()
+        && handle != INVALID_HANDLE_VALUE
+        && matches!(
+            unsafe { GetFileType(handle) },
+            FILE_TYPE_CHAR | FILE_TYPE_DISK | FILE_TYPE_PIPE
+        )
 }
 
-pub(crate) struct Console(HANDLE);
-
-impl Console {
-    /// Attach to the parent console and start diagnostics on a fresh line.
-    /// Returns true if attachment succeeds and a valid output handle is obtained.
-    pub(crate) fn attach_parent() -> bool {
-        if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } == 0 {
-            return false;
-        }
-        let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
-        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
-            return false;
-        }
-        CONSOLE_OUTPUT.store(handle, Ordering::Relaxed);
-        Self(handle).write(format_args!("\n"));
-        true
+/// Keeps inherited stdout or tries the parent console, and reports whether stdout is available.
+pub(crate) fn init_stdout() -> bool {
+    if has_stdout() {
+        return true;
     }
-
-    pub(crate) fn current() -> Option<Self> {
-        let handle = CONSOLE_OUTPUT.load(Ordering::Relaxed);
-        (!handle.is_null()).then_some(Self(handle))
+    if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 && io::stdout().is_terminal() {
+        let _ = writeln!(io::stdout().lock());
     }
-
-    pub(crate) fn write(&self, args: fmt::Arguments<'_>) {
-        let mut buffer = ConsoleBuffer(Vec::new());
-        if buffer.write_fmt(args).is_err() {
-            return;
-        }
-        let mut written = 0;
-        unsafe {
-            WriteConsoleW(
-                self.0,
-                buffer.0.as_ptr(),
-                buffer.0.len() as u32,
-                &mut written,
-                ptr::null(),
-            );
-        }
-    }
+    has_stdout()
 }

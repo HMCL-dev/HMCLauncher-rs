@@ -7,7 +7,7 @@ use crate::debug::log;
 use crate::java::{JavaOptions, find_java_runtimes, launch_jvm};
 use crate::messages;
 use crate::platform::{Platform, env_path, ui};
-use crate::win32::console::Console;
+use crate::win32::console::init_stdout;
 
 fn offer_java_download(platform: Platform) {
     let messages = messages::current();
@@ -18,7 +18,7 @@ fn offer_java_download(platform: Platform) {
 
 /// Execute the launcher flow and return a WinMain-style exit code.
 pub fn run() -> i32 {
-    let console_attached = Console::attach_parent();
+    let has_stdout = init_stdout();
     let platform = Platform::current();
 
     let self_path = match env::current_exe() {
@@ -53,7 +53,7 @@ pub fn run() -> i32 {
     let candidates = find_java_runtimes(
         workdir,
         platform,
-        platform.java_executable_name(console_attached),
+        platform.java_executable_name(has_stdout),
         hmcl_java_home.as_deref(),
     );
     if candidates.is_empty() {

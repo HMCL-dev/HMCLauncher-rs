@@ -3,7 +3,7 @@ use std::{env, path::PathBuf};
 #[cfg(windows)]
 pub use crate::win32::platform::is_regular_file;
 #[cfg(windows)]
-pub(crate) use crate::win32::{console::Console, process, ui};
+pub(crate) use crate::win32::{process, ui};
 
 /// Read a nonempty path from the environment.
 pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
@@ -91,12 +91,11 @@ impl Platform {
         }
     }
 
-    /// Return the Java launcher file name for the given console attachment state.
-    pub const fn java_executable_name(self, console_attached: bool) -> &'static str {
-        match (self.os, console_attached) {
+    /// Return the Java launcher file name for the available standard output.
+    pub const fn java_executable_name(self, has_stdout: bool) -> &'static str {
+        match (self.os, has_stdout) {
             (OS::Windows, true) => "java.exe",
             (OS::Windows, false) => "javaw.exe",
-            _ => "java",
         }
     }
 

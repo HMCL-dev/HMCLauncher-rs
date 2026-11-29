@@ -77,7 +77,7 @@ mod tests {
 
     /// Read the options that the launcher would pass to Java.
     fn jvm_options(value: Option<OsString>) -> Option<Vec<OsString>> {
-        JavaOptions::new(Path::new("."), Path::new("HMCL.jar"), value)
+        JavaOptions::new(Path::new("."), Path::new("launcher"), value)
             .map(|options| options.jvm_options)
     }
 

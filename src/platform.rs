@@ -121,6 +121,19 @@ impl Arch {
         }
     }
 
+    /// Whether this host can run x86-64 processes through system-provided translation.
+    pub(crate) fn supports_x86_64_translation(self) -> bool {
+        if self != Self::ARM64 {
+            return false;
+        }
+        cfg_select! {
+            windows => windows::supports_x86_64_translation(),
+            target_os = "macos" => cfg!(target_arch = "x86_64")
+                || std::path::Path::new("/usr/libexec/rosetta/runtime").is_file(),
+            _ => false,
+        }
+    }
+
     /// Return the directory name for a JRE bundled alongside the launcher.
     pub fn bundled_jre_dir(self) -> &'static str {
         match self {
@@ -210,14 +223,40 @@ impl Arch {
 #[cfg(windows)]
 mod windows {
     use super::Arch;
+    use std::ffi::CStr;
     use std::fs::File;
     use std::io::{Read, Seek, SeekFrom};
     use std::path::Path;
-    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Foundation::{FARPROC, HANDLE};
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    use windows_sys::core::{s, w};
+    use windows_sys::core::{HRESULT, w};
+
+    /// Look up an optional kernel32 export without requiring it on Windows 7.
+    fn kernel32_proc(name: &CStr) -> FARPROC {
+        let module = unsafe { GetModuleHandleW(w!("kernel32.dll")) };
+        if module.is_null() {
+            return None;
+        }
+        unsafe { GetProcAddress(module, name.as_ptr().cast()) }
+    }
+
+    /// Query whether Windows can launch x86-64 user-mode processes.
+    pub(super) fn supports_x86_64_translation() -> bool {
+        use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_AMD64;
+        use windows_sys::Win32::System::Threading::{MACHINE_ATTRIBUTES, UserEnabled};
+
+        let Some(address) = kernel32_proc(c"GetMachineTypeAttributes") else {
+            return false;
+        };
+        // The export takes a machine identifier and writes its supported execution modes.
+        let query: unsafe extern "system" fn(u16, *mut MACHINE_ATTRIBUTES) -> HRESULT =
+            unsafe { std::mem::transmute(address) };
+        let mut attributes = 0;
+        let result = unsafe { query(IMAGE_FILE_MACHINE_AMD64, &mut attributes) };
+        result == 0 && attributes & UserEnabled != 0
+    }
 
     /// Map a Windows machine identifier to a known launcher architecture.
     const fn arch_from_machine(machine: IMAGE_FILE_MACHINE) -> Option<Arch> {
@@ -253,11 +292,7 @@ mod windows {
         'wow64: {
             /// The ABI of the optional kernel32 export reporting process and native machine types.
             type IsWow64Process2 = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> i32;
-            let kernel32 = unsafe { GetModuleHandleW(w!("kernel32.dll")) };
-            if kernel32.is_null() {
-                break 'wow64;
-            }
-            let Some(address) = (unsafe { GetProcAddress(kernel32, s!("IsWow64Process2")) }) else {
+            let Some(address) = kernel32_proc(c"IsWow64Process2") else {
                 break 'wow64;
             };
             // GetProcAddress returned the kernel32 export with the ABI declared above.

@@ -98,6 +98,25 @@ pub struct JavaRuntime {
 }
 
 impl JavaRuntime {
+    /// Rank automatic launch candidates by source, architecture, and then version.
+    pub(crate) fn launch_priority(
+        &self,
+        native_arch: Arch,
+        translates_x86_64: bool,
+    ) -> (u8, u8, JavaVersion) {
+        let source = match self.source {
+            JavaSource::Bundled => 2,
+            JavaSource::JavaHome => 1,
+            _ => 0,
+        };
+        let architecture = match self.arch {
+            Some(arch) if arch == native_arch => 2,
+            Some(Arch::X86_64) if translates_x86_64 => 1,
+            _ => 0,
+        };
+        (source, architecture, self.version)
+    }
+
     /// Read the version and architecture of an existing Java executable.
     fn from_executable(executable_path: PathBuf, source: JavaSource) -> Self {
         let mut runtime = Self {
@@ -163,6 +182,37 @@ fn parse_release(release: &str) -> (JavaVersion, Option<Arch>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Source outranks architecture, and only supported translation outranks other architectures.
+    #[test]
+    fn ranks_java_candidates_on_arm64() {
+        use Arch::{ARM64, RISCV64, X86, X86_64};
+        use JavaSource::{Bundled, JavaHome, Path};
+
+        let candidates = [
+            (Bundled, None, 17),
+            (JavaHome, Some(X86), 17),
+            (Path, Some(ARM64), 17),
+            (Path, Some(X86_64), 17),
+            (Path, Some(RISCV64), 25),
+            (Path, None, 21),
+        ]
+        .map(|(source, arch, major)| JavaRuntime {
+            source,
+            arch,
+            version: JavaVersion::from([major, 0, 0, 0]),
+            executable_path: PathBuf::new(),
+        });
+
+        let priorities = candidates
+            .each_ref()
+            .map(|jre| jre.launch_priority(ARM64, true));
+        assert!(priorities.is_sorted_by(|a, b| a > b));
+        let priorities = candidates
+            .each_ref()
+            .map(|jre| jre.launch_priority(ARM64, false));
+        assert!(priorities[3] < priorities[4]);
+    }
 
     /// Legacy update numbers and modern version suffixes produce comparable versions.
     #[test]

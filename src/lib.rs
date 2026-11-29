@@ -32,7 +32,7 @@ use std::fs::File;
 use std::path::Path;
 
 use crate::debug::log;
-use crate::java::{JavaOptions, JavaSource, find_java_in_home, find_java_runtimes, launch_jvm};
+use crate::java::{JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm};
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path, java_executable_name};
 
@@ -122,14 +122,9 @@ pub fn run() -> i32 {
     }
 
     candidates.retain(|runtime| runtime.version.is_acceptable());
+    let translates_x86_64 = arch.supports_x86_64_translation();
     // Keep discovery order when all preferences are equal.
-    candidates.sort_by_key(|runtime| {
-        Reverse((
-            runtime.arch == Some(arch),
-            runtime.source == JavaSource::Bundled,
-            runtime.version,
-        ))
-    });
+    candidates.sort_by_key(|runtime| Reverse(runtime.launch_priority(arch, translates_x86_64)));
     for runtime in candidates {
         if launch_jvm(&runtime.executable_path, &options) {
             return 0;

@@ -25,6 +25,16 @@ pub(crate) fn find_java_runtimes(
         JavaSource::Bundled,
     );
 
+    // Duplicate paths keep their first source, so check JAVA_HOME before other locations.
+    if let Some(java_home) = env_path("JAVA_HOME") {
+        try_add_java_home(
+            &mut java_runtimes,
+            &java_home,
+            java_executable_name,
+            JavaSource::JavaHome,
+        );
+    }
+
     let managed_java_dir = arch
         .hmcl_java_dir()
         .map(|name| Path::new("java").join(name));
@@ -42,15 +52,6 @@ pub(crate) fn find_java_runtimes(
             &local_home.join(dir),
             java_executable_name,
             JavaSource::LauncherManagedDirectory,
-        );
-    }
-
-    if let Some(java_home) = env_path("JAVA_HOME") {
-        try_add_java_home(
-            &mut java_runtimes,
-            &java_home,
-            java_executable_name,
-            JavaSource::JavaHome,
         );
     }
 

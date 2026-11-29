@@ -165,6 +165,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          pattern: 'HMCLauncher*'
           path: dist
           merge-multiple: true
           skip-decompress: true
@@ -173,5 +174,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv "dist/HMCLauncher-${GITHUB_SHA:0:7}.exe" dist/HMCLauncher.exe
-          gh release create "$GITHUB_REF_NAME" dist/HMCLauncher.exe dist/*-linux-* "dist/HMCLauncher-${GITHUB_SHA:0:7}-macos-universal" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease
+          gh release create "$GITHUB_REF_NAME" dist/HMCLauncher.exe dist/HMCLauncher-*-linux-* "dist/HMCLauncher-${GITHUB_SHA:0:7}-macos-universal" \
+            --repo "$GITHUB_REPOSITORY" --title "HMCLauncher ${GITHUB_REF_NAME#v}" --verify-tag --prerelease

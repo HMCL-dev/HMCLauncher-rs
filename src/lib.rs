@@ -31,7 +31,7 @@ use crate::java::{JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path, java_executable_name};
 
-/// Expose the build-script-generated launcher version string to the runtime.
+/// Dotted launcher version reported at startup.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
 /// Start HMCL with the first Java candidate that can be launched.

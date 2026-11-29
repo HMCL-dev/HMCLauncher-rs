@@ -19,20 +19,22 @@
 /// Point at the launcher's Windows resource script.
 const RESOURCE_FILE: &str = "resources/HMCL.rc";
 
-/// Set the launcher version and embed the Windows resources.
+/// Embed the Windows resources with the Cargo package version.
 fn main() {
-    let version = env!("CARGO_PKG_VERSION").replace('+', ".");
+    // Cargo represents the optional fourth numeric component as build metadata.
+    let package_version = env!("CARGO_PKG_VERSION");
+    let (version, revision) = package_version
+        .split_once('+')
+        .unwrap_or((package_version, "0"));
     let parts: Vec<_> = version.split('.').collect();
-    let [major, minor, patch, tweak] = parts.as_slice() else {
-        panic!("Expected package version in major.minor.patch+tweak format");
+    let [major, minor, patch] = parts[..] else {
+        panic!("Expected package version in major.minor.patch format");
     };
-    let macros = [
-        format!("PROJECT_VERSION={version}"),
-        format!("PROJECT_VERSION_MAJOR={major}"),
-        format!("PROJECT_VERSION_MINOR={minor}"),
-        format!("PROJECT_VERSION_PATCH={patch}"),
-        format!("PROJECT_VERSION_TWEAK={tweak}"),
-    ];
+    let [major, minor, patch, revision] = [major, minor, patch, revision].map(|part| {
+        part.parse::<u16>()
+            .expect("Expected a 16-bit numeric version component")
+    });
+    let display_version = package_version.replace('+', ".");
     let target = std::env::var("TARGET").expect("TARGET is not set by Cargo");
 
     println!("cargo:rerun-if-changed=Cargo.toml");
@@ -42,28 +44,36 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-env-changed=RC_{target}");
     println!("cargo:rerun-if-env-changed=RC_{}", target.replace('-', "_"));
-    println!("cargo:rustc-env=HMCL_LAUNCHER_VERSION={version}");
+    println!("cargo:rustc-env=HMCL_LAUNCHER_VERSION={display_version}");
 
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let out_dir =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is not set by Cargo"));
+    std::fs::write(out_dir.join("hmcl_version.h"), format!(
+        "#define PROJECT_VERSION_STRING \"{display_version}\"\n#define PROJECT_VERSION_NUMERIC {major},{minor},{patch},{revision}\n"
+    )).expect("Failed to write hmcl_version.h");
     if cfg!(all(windows, target_env = "msvc")) && target == "i686-win7-windows-gnu" {
-        compile_mingw_resources(&target, &macros);
-    } else if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        embed_resource::compile(RESOURCE_FILE, &macros)
+        compile_mingw_resources(&target, &out_dir);
+    } else {
+        embed_resource::compile(RESOURCE_FILE, embed_resource::ParamsIncludeDirs([&out_dir]))
             .manifest_required()
             .unwrap();
     }
 }
 
 /// Produce the i686 COFF object MinGW needs when embed-resource would use MSVC's rc.exe.
-fn compile_mingw_resources(target: &str, macros: &[String]) {
+fn compile_mingw_resources(target: &str, out_dir: &std::path::Path) {
     let windres = std::env::var_os(format!("RC_{target}"))
         .or_else(|| std::env::var_os(format!("RC_{}", target.replace('-', "_"))))
         .or_else(|| std::env::var_os("RC"))
         .unwrap_or_else(|| "windres".into());
-    let out_dir = std::env::var_os("OUT_DIR").expect("OUT_DIR is not set by Cargo");
-    let object = std::path::PathBuf::from(out_dir).join("HMCL.o");
+    let object = out_dir.join("HMCL.o");
     let status = std::process::Command::new(&windres)
         .args(["-I", "resources", "-F", "pe-i386", "-O", "coff"])
-        .args(macros.iter().map(|value| format!("-D{value}")))
+        .arg("-I")
+        .arg(out_dir)
         .arg(RESOURCE_FILE)
         .arg(&object)
         .status()

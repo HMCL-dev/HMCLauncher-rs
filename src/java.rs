@@ -12,7 +12,7 @@ pub(crate) use discovery::find_java_runtimes;
 pub(crate) use options::JavaOptions;
 pub(crate) use version::JavaVersion;
 
-/// Launch HMCL, replacing the current process on Linux. Return false on launch failure.
+/// Launch HMCL, replacing the current process on Unix. Return false on launch failure.
 pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bool {
     let mut command = Command::new(&runtime.executable_path);
 
@@ -37,13 +37,7 @@ pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bo
 
     let path = runtime.executable_path.display();
     cfg_select! {
-        target_os = "linux" => {
-            use std::os::unix::process::CommandExt;
-
-            log!("Launching HMCL with {path}");
-            let error = command.exec();
-        }
-        _ => {
+        windows => {
             let error = match command.spawn() {
                 Ok(_) => {
                     log!("Successfully launched HMCL with {path}");
@@ -51,6 +45,12 @@ pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bo
                 }
                 Err(error) => error,
             };
+        }
+        unix => {
+            use std::os::unix::process::CommandExt;
+
+            log!("Launching HMCL with {path}");
+            let error = command.exec();
         }
     }
     log!("Failed to launch HMCL with {path}: {error}");

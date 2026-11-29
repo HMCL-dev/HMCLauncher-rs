@@ -17,6 +17,7 @@ sys-locale = "0.3"
 windows-sys = { version = "0.60.2", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Networking_WinInet",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",

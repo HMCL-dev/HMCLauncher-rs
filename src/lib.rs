@@ -50,7 +50,7 @@ pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 /// On Unix, the JVM replaces the launcher. On Windows, return zero after starting the JVM.
 /// Return one if startup fails.
 pub fn run() -> i32 {
-    let has_stdout = init_stdout();
+    let has_stdout = debug::init_stdout();
     let arch = Arch::current();
 
     let self_path = match env::current_exe() {
@@ -133,38 +133,4 @@ pub fn run() -> i32 {
 
     ui::offer_java_download(arch.download_link());
     1
-}
-
-/// Keep inherited stdout or try the parent console on Windows.
-fn init_stdout() -> bool {
-    cfg_select! {
-        windows => {
-            use std::io::{self, IsTerminal, Write};
-            use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-            use windows_sys::Win32::Storage::FileSystem::{
-                FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType,
-            };
-            use windows_sys::Win32::System::Console::{
-                ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
-            };
-
-            let has_stdout = || {
-                let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
-                !handle.is_null()
-                    && handle != INVALID_HANDLE_VALUE
-                    && matches!(
-                        unsafe { GetFileType(handle) },
-                        FILE_TYPE_CHAR | FILE_TYPE_DISK | FILE_TYPE_PIPE
-                    )
-            };
-            if has_stdout() {
-                return true;
-            }
-            if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 && io::stdout().is_terminal() {
-                let _ = writeln!(io::stdout().lock());
-            }
-            has_stdout()
-        }
-        unix => true,
-    }
 }

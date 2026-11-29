@@ -32,12 +32,11 @@ jobs:
         shell: pwsh
         run: |
           cargo build --release --locked --target i686-win7-windows-msvc
-          Copy-Item -Path $env:LAUNCHER_PATH -Destination target\HMCLauncher-${{ env.SHORT_SHA }}.exe
+          Copy-Item -Path $env:LAUNCHER_PATH -Destination target\HMCLauncher-${{ env.SHORT_SHA }}-windows-universal.exe
       - name: Upload HMCLauncher exe
         uses: actions/upload-artifact@v7
         with:
-          name: HMCLauncher.exe
-          path: target\HMCLauncher-${{ env.SHORT_SHA }}.exe
+          path: target\HMCLauncher-${{ env.SHORT_SHA }}-windows-universal.exe
           archive: false
       - name: Download HMCL jar
         shell: pwsh
@@ -54,12 +53,11 @@ jobs:
 
           $mergedBytes = $exeBytes + $jarBytes
 
-          [System.IO.File]::WriteAllBytes("target\HMCL-$env:HMCL_VERSION.$env:SHORT_SHA.exe", $mergedBytes)
+          [System.IO.File]::WriteAllBytes("target\HMCL-$env:HMCL_VERSION.$env:SHORT_SHA-windows-universal.exe", $mergedBytes)
       - name: Upload HMCL exe
         uses: actions/upload-artifact@v7
         with:
-          name: HMCL.exe
-          path: target\HMCL-${{ env.HMCL_VERSION }}.${{ env.SHORT_SHA }}.exe
+          path: target\HMCL-${{ env.HMCL_VERSION }}.${{ env.SHORT_SHA }}-windows-universal.exe
           archive: false
 
   linux:
@@ -176,8 +174,7 @@ jobs:
           mkdir release
           prefix="dist/HMCLauncher-${GITHUB_SHA:0:7}"
           version="${GITHUB_REF_NAME#v}"
-          mv "$prefix.exe" "release/HMCLauncher-$version.exe"
-          for asset in "$prefix"-linux-* "$prefix"-macos-universal; do
+          for asset in "$prefix"-linux-* "$prefix"-macos-universal "$prefix"-windows-universal.exe; do
             mv "$asset" "release/HMCLauncher-$version${asset#"$prefix"}"
           done
           gh release create "$GITHUB_REF_NAME" release/* \

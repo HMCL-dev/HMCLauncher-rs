@@ -199,6 +199,7 @@ impl Arch {
                 Self::X86_64 => Some("freebsd-x86_64"),
                 _ => None,
             },
+            _ => None,
         }
     }
 
@@ -225,7 +226,7 @@ impl Arch {
                 Self::ARM64 => Some("https://docs.hmcl.net/downloads/macos/arm64.html"),
                 _ => None,
             },
-            target_os = "freebsd" => None,
+            _ => None,
         }
     }
 }

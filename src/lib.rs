@@ -1,12 +1,7 @@
 //! Locate Java runtimes and launch HMCL from the executable's directory.
 #![allow(non_snake_case)]
 
-#[cfg(not(any(
-    windows,
-    target_os = "linux",
-    target_os = "freebsd",
-    target_os = "macos"
-)))]
+#[cfg(not(any(windows, unix)))]
 compile_error!("Unsupported launcher target OS");
 
 mod debug;

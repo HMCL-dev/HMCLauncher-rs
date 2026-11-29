@@ -18,48 +18,51 @@ pub(crate) struct Messages {
     /// Confirmation shown before opening the platform's Java download page.
     #[cfg(windows)]
     pub(crate) download_java_prompt: &'static str,
+    /// Button that opens the Java download page in the user's browser.
+    #[cfg(windows)]
+    pub(crate) open_java_download_page: &'static str,
 }
 
 pub(crate) const EN: Messages = Messages {
     invalid_jvm_options: "Invalid HMCL_JAVA_OPTS: unmatched quote.",
     self_path_error: "Failed to get the exe path.",
-    metadata_error: "HMCL could not start. This file may be incomplete or damaged. Please download a fresh copy of HMCL.",
-    invalid_java_home: "The Java path specified by HMCL_JAVA_HOME is invalid. Please update it to a valid Java installation path or remove this environment variable.",
+    metadata_error: "HMCL could not start.\nThis file may be incomplete or damaged. Please download a fresh copy of HMCL.",
+    invalid_java_home: "The Java path specified by HMCL_JAVA_HOME is invalid.\nPlease update it to a valid Java installation path or remove this environment variable.",
     install_java_manually: formatcp!("Please install Java {JAVA_MAJOR} or later and restart HMCL."),
     #[cfg(windows)]
     download_java_prompt: formatcp!(
-        "HMCL requires Java {JAVA_MAJOR} or later to run.\n\
-         Click 'OK' to start downloading Java.\n\
-         Please restart HMCL after installing Java."
+        "HMCL requires Java {JAVA_MAJOR} or later to run.\nRestart HMCL after installing Java."
     ),
+    #[cfg(windows)]
+    open_java_download_page: "Open Java download page",
 };
 
 pub(crate) const ZH_HANS: Messages = Messages {
     invalid_jvm_options: "HMCL_JAVA_OPTS 无效：引号未闭合。",
     self_path_error: "获取程序路径失败。",
-    metadata_error: "HMCL 无法启动。文件可能不完整或已损坏，请重新下载 HMCL 后再试。",
-    invalid_java_home: "HMCL_JAVA_HOME 所指向的 Java 路径无效，请更新或删除该变量。\n",
+    metadata_error: "HMCL 无法启动。\n文件可能不完整或已损坏，请重新下载 HMCL 后再试。",
+    invalid_java_home: "HMCL_JAVA_HOME 所指向的 Java 路径无效。\n请更新或删除该变量。",
     install_java_manually: formatcp!("请安装 Java {JAVA_MAJOR} 或更高版本，然后重新启动 HMCL。"),
     #[cfg(windows)]
     download_java_prompt: formatcp!(
-        "HMCL 需要 Java {JAVA_MAJOR} 或更高版本才能运行。\n\
-         点击“确定”开始下载 Java。\n\
-         请在安装 Java 完成后重新启动 HMCL。"
+        "HMCL 需要 Java {JAVA_MAJOR} 或更高版本才能运行。\n安装 Java 后，请重新启动 HMCL。"
     ),
+    #[cfg(windows)]
+    open_java_download_page: "打开 Java 下载页",
 };
 
 pub(crate) const ZH_HANT: Messages = Messages {
     invalid_jvm_options: "HMCL_JAVA_OPTS 無效：引號未閉合。",
     self_path_error: "無法取得啟動器的路徑。",
-    metadata_error: "HMCL 無法啟動。檔案可能不完整或已損毀，請重新下載 HMCL 後再試。",
-    invalid_java_home: "HMCL_JAVA_HOME 指定的 Java 路徑無效。請將此環境變數設為有效的 Java 安裝路徑，或移除此變數。",
+    metadata_error: "HMCL 無法啟動。\n檔案可能不完整或已損毀，請重新下載 HMCL 後再試。",
+    invalid_java_home: "HMCL_JAVA_HOME 指定的 Java 路徑無效。\n請將此環境變數設為有效的 Java 安裝路徑，或移除此變數。",
     install_java_manually: formatcp!("請安裝 Java {JAVA_MAJOR} 或更新版本，然後重新啟動 HMCL。"),
     #[cfg(windows)]
     download_java_prompt: formatcp!(
-        "HMCL 需要 Java {JAVA_MAJOR} 或更新版本才能執行。\n\
-         按一下「確定」即可開始下載 Java。\n\
-         安裝完成後，請重新啟動 HMCL。"
+        "HMCL 需要 Java {JAVA_MAJOR} 或更新版本才能執行。\n安裝完成後，請重新啟動 HMCL。"
     ),
+    #[cfg(windows)]
+    open_java_download_page: "開啟 Java 下載頁面",
 };
 
 /// Return the translation for the user's preferred UI languages, defaulting to English.

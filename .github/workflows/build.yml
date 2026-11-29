@@ -173,6 +173,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv "dist/HMCLauncher-${GITHUB_SHA:0:7}.exe" dist/HMCLauncher.exe
-          gh release create "$GITHUB_REF_NAME" dist/HMCLauncher.exe dist/HMCLauncher-*-linux-* "dist/HMCLauncher-${GITHUB_SHA:0:7}-macos-universal" \
-            --repo "$GITHUB_REPOSITORY" --title "HMCLauncher ${GITHUB_REF_NAME#v}" --verify-tag --prerelease
+          mkdir release
+          prefix="dist/HMCLauncher-${GITHUB_SHA:0:7}"
+          version="${GITHUB_REF_NAME#v}"
+          mv "$prefix.exe" "release/HMCLauncher-$version.exe"
+          for asset in "$prefix"-linux-* "$prefix"-macos-universal; do
+            mv "$asset" "release/HMCLauncher-$version${asset#"$prefix"}"
+          done
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" --title "HMCLauncher $version" --verify-tag --prerelease

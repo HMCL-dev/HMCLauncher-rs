@@ -1,9 +1,8 @@
 use std::io::{self, BufReader, Read, Seek};
 use zip::ZipArchive;
-use zip::result::ZipError;
 
 /// Build metadata supplied by the bundled HMCL application.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Metadata {
     /// HMCL's version string, if present in the JAR.
     pub(crate) version: Option<String>,
@@ -11,16 +10,12 @@ pub(crate) struct Metadata {
 
 impl Metadata {
     /// Load metadata from a standalone JAR or a launcher with an appended JAR.
-    /// Return the default metadata if the properties resource is absent.
+    /// The JAR must contain a readable UTF-8 `assets/hmcl.properties` resource.
     pub(crate) fn from_jar(reader: impl Read + Seek) -> io::Result<Self> {
         const MAX_PROPERTIES_SIZE: usize = 1024 * 1024;
 
         let mut jar = ZipArchive::new(BufReader::new(reader))?;
-        let entry = match jar.by_name("assets/hmcl.properties") {
-            Ok(entry) => entry,
-            Err(ZipError::FileNotFound) => return Ok(Self::default()),
-            Err(error) => return Err(error.into()),
-        };
+        let entry = jar.by_name("assets/hmcl.properties")?;
         let mut text = String::new();
         entry
             .take(MAX_PROPERTIES_SIZE as u64 + 1)
@@ -79,11 +74,11 @@ mod tests {
             b"hmcl.version=1",
             CompressionMethod::Stored,
         );
-        assert!(
+        assert_eq!(
             Metadata::from_jar(Cursor::new(misplaced))
-                .unwrap()
-                .version
-                .is_none()
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
         );
         let malformed = jar(
             "assets/hmcl.properties",
@@ -96,5 +91,16 @@ mod tests {
                 .kind(),
             io::ErrorKind::InvalidData
         );
+    }
+
+    #[test]
+    fn accepts_metadata_without_a_version() {
+        let archive = jar(
+            "assets/hmcl.properties",
+            b"hmcl.official=true",
+            CompressionMethod::Stored,
+        );
+        let metadata = Metadata::from_jar(Cursor::new(archive)).unwrap();
+        assert!(metadata.version.is_none());
     }
 }

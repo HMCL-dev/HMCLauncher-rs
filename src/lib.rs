@@ -79,12 +79,14 @@ pub fn run() -> i32 {
         ui::show_error(messages::current().invalid_jvm_options);
         return 1;
     };
-    let metadata = File::open(&self_path)
-        .and_then(Metadata::from_jar)
-        .unwrap_or_else(|error| {
+    let metadata = match File::open(&self_path).and_then(Metadata::from_jar) {
+        Ok(metadata) => metadata,
+        Err(error) => {
             log!("Failed to read assets/hmcl.properties: {error}");
-            Metadata::default()
-        });
+            ui::show_error(messages::current().metadata_error);
+            return 1;
+        }
+    };
     if let Some(version) = &metadata.version {
         log!("HMCL version: {version}");
     }

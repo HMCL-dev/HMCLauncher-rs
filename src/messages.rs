@@ -73,13 +73,15 @@ pub(crate) fn current() -> &'static Messages {
 /// Use the first supported language. For Chinese, use the region only when the script is absent.
 fn select_messages(locales: &[Locale]) -> &'static Messages {
     for locale in locales {
-        match (locale.language(), locale.script(), locale.region()) {
-            ("en", _, _) => return &EN,
-            ("zh" | "cmn", Some("Hans"), _) => return &ZH_HANS,
-            ("zh" | "cmn", Some("Hant"), _) => return &ZH_HANT,
-            ("zh" | "cmn", None, Some("TW" | "HK" | "MO")) => return &ZH_HANT,
-            ("zh" | "cmn", _, _) => return &ZH_HANS,
-            _ => continue,
+        match locale.language() {
+            "en" => return &EN,
+            "zh" | "cmn" => return match (locale.script(), locale.region()) {
+                (Some("Hans"), _) => &ZH_HANS,
+                (Some("Hant"), _) => &ZH_HANT,
+                (None, Some("TW" | "HK" | "MO")) => &ZH_HANT,
+                _ => &ZH_HANS,
+            },
+            _ => continue
         }
     }
     &EN

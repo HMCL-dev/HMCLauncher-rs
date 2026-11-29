@@ -8,13 +8,13 @@ mod discovery;
 mod options;
 mod version;
 
-pub(crate) use discovery::find_java_runtimes;
+pub(crate) use discovery::{find_java_in_home, find_java_runtimes};
 pub(crate) use options::JavaOptions;
 pub(crate) use version::JavaVersion;
 
 /// Launch HMCL, replacing the current process on Unix. Return false on launch failure.
-pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bool {
-    let mut command = Command::new(&runtime.executable_path);
+pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
+    let mut command = Command::new(executable);
 
     #[cfg(windows)]
     {
@@ -35,7 +35,7 @@ pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bo
         .arg(options.jar_path)
         .current_dir(options.workdir);
 
-    let path = runtime.executable_path.display();
+    let path = executable.display();
     cfg_select! {
         windows => {
             let error = match command.spawn() {
@@ -60,8 +60,6 @@ pub(crate) fn launch_jvm(runtime: &JavaRuntime, options: &JavaOptions<'_>) -> bo
 /// Where a Java executable was first accepted during discovery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JavaSource {
-    /// Runtime explicitly selected by `HMCL_JAVA_HOME`.
-    HmclJavaHome,
     /// Architecture-specific JRE shipped beside the launcher.
     Bundled,
     /// Runtime in the launcher's local `.hmcl/java` directory.

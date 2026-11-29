@@ -32,7 +32,7 @@ use std::fs::File;
 use std::path::Path;
 
 use crate::debug::log;
-use crate::java::{JavaOptions, JavaSource, find_java_runtimes, launch_jvm};
+use crate::java::{JavaOptions, JavaSource, find_java_in_home, find_java_runtimes, launch_jvm};
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path, java_executable_name};
 
@@ -91,13 +91,19 @@ pub fn run() -> i32 {
         log!("HMCL version: {version}");
     }
 
-    let hmcl_java_home = env_path("HMCL_JAVA_HOME");
-    let mut candidates = find_java_runtimes(
-        workdir,
-        arch,
-        java_executable_name(has_stdout),
-        hmcl_java_home.as_deref(),
-    );
+    let executable_name = java_executable_name(has_stdout);
+    if let Some(home) = env_path("HMCL_JAVA_HOME") {
+        log!("HMCL_JAVA_HOME: {}", home.display());
+        if let Some(executable) = find_java_in_home(&home, executable_name)
+            && launch_jvm(&executable, &options)
+        {
+            return 0;
+        }
+        ui::show_error(messages::current().invalid_java_home);
+        return 1;
+    }
+
+    let mut candidates = find_java_runtimes(workdir, arch, executable_name);
     if candidates.is_empty() {
         log!("No Java runtime found.");
     } else {
@@ -115,31 +121,22 @@ pub fn run() -> i32 {
         log!("{message}");
     }
 
-    if hmcl_java_home.is_some() {
-        // An explicit Java home is exclusive at launch time.
-        candidates.retain(|runtime| runtime.source == JavaSource::HmclJavaHome);
-    } else {
-        candidates.retain(|runtime| runtime.version.is_acceptable());
-        // Keep discovery order when all preferences are equal.
-        candidates.sort_by_key(|runtime| {
-            Reverse((
-                runtime.arch == Some(arch),
-                runtime.source == JavaSource::Bundled,
-                runtime.version,
-            ))
-        });
-    }
+    candidates.retain(|runtime| runtime.version.is_acceptable());
+    // Keep discovery order when all preferences are equal.
+    candidates.sort_by_key(|runtime| {
+        Reverse((
+            runtime.arch == Some(arch),
+            runtime.source == JavaSource::Bundled,
+            runtime.version,
+        ))
+    });
     for runtime in candidates {
-        if launch_jvm(&runtime, &options) {
+        if launch_jvm(&runtime.executable_path, &options) {
             return 0;
         }
     }
 
-    if hmcl_java_home.is_some() {
-        ui::show_error(messages::current().invalid_java_home);
-    } else {
-        ui::offer_java_download(arch.download_link());
-    }
+    ui::offer_java_download(arch.download_link());
     1
 }
 

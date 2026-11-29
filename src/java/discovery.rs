@@ -51,7 +51,7 @@ pub(crate) fn find_java_runtimes(
             &mut java_runtimes,
             &local_home.join(dir),
             java_executable_name,
-            JavaSource::LauncherManagedDirectory,
+            JavaSource::Managed,
         );
     }
 
@@ -75,10 +75,7 @@ pub(crate) fn find_java_runtimes(
                 &mut java_runtimes,
                 &user_home.join(dir),
                 java_executable_name,
-                #[cfg(windows)]
-                JavaSource::AppDataManagedDirectory,
-                #[cfg(unix)]
-                JavaSource::UserManagedDirectory,
+                JavaSource::Managed,
             );
         }
     }
@@ -94,7 +91,7 @@ pub(crate) fn find_java_runtimes(
         &mut java_runtimes,
         Path::new("/usr/lib/jvm"),
         java_executable_name,
-        JavaSource::SystemDirectory,
+        JavaSource::System,
     );
     #[cfg(target_os = "freebsd")]
     if let Ok(entries) = fs::read_dir("/usr/local") {
@@ -104,7 +101,7 @@ pub(crate) fn find_java_runtimes(
                     &mut java_runtimes,
                     &entry.path(),
                     java_executable_name,
-                    JavaSource::SystemDirectory,
+                    JavaSource::System,
                 );
             }
         }
@@ -120,7 +117,7 @@ pub(crate) fn find_java_runtimes(
                 &mut java_runtimes,
                 &root.join(jvms),
                 java_executable_name,
-                JavaSource::SystemDirectory,
+                JavaSource::System,
             );
         }
         // Homebrew's keg-only JDKs are not registered with the system by default.
@@ -134,7 +131,7 @@ pub(crate) fn find_java_runtimes(
                     && let Some(executable) =
                         resolve_java_executable(entry.path().join("bin").join(java_executable_name))
                 {
-                    add_java(&mut java_runtimes, executable, JavaSource::SystemDirectory);
+                    add_java(&mut java_runtimes, executable, JavaSource::System);
                 }
             }
         }
@@ -277,7 +274,7 @@ fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executa
                 result,
                 &program_files.join(vendor),
                 java_executable_name,
-                JavaSource::ProgramFiles,
+                JavaSource::System,
             );
         }
     }
@@ -288,7 +285,7 @@ fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch, java_executa
                 result,
                 Path::new(&home),
                 java_executable_name,
-                JavaSource::Registry,
+                JavaSource::System,
             );
         });
     }
@@ -339,7 +336,7 @@ mod tests {
         }
         assert!(find_java_in_home(Path::new("/usr"), "java").is_none());
         let mut found = Vec::new();
-        search_java_in_dir(&mut found, &root, "java", JavaSource::SystemDirectory);
+        search_java_in_dir(&mut found, &root, "java", JavaSource::System);
         fs::remove_dir_all(root).unwrap();
 
         assert_eq!(found.len(), 2);

@@ -62,27 +62,14 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
 pub(crate) enum JavaSource {
     /// Architecture-specific JRE shipped beside the launcher.
     Bundled,
-    /// Runtime in the launcher's local `.hmcl/java` directory.
-    LauncherManagedDirectory,
     /// Installation selected by `JAVA_HOME`.
     JavaHome,
-    /// Runtime in the user's `%APPDATA%/.hmcl/java` directory.
-    #[cfg(windows)]
-    AppDataManagedDirectory,
-    /// Runtime in the user's HMCL data directory.
-    #[cfg(unix)]
-    UserManagedDirectory,
+    /// Runtime found in an HMCL-managed local or user directory.
+    Managed,
     /// Executable found on `PATH`.
     Path,
-    /// Vendor installation under Program Files.
-    #[cfg(windows)]
-    ProgramFiles,
-    /// Installation listed in the JavaSoft JDK or JRE registry keys.
-    #[cfg(windows)]
-    Registry,
-    /// Installation in a system JVM directory.
-    #[cfg(unix)]
-    SystemDirectory,
+    /// Installation found through platform-specific directories or the Windows registry.
+    System,
 }
 
 /// A discovered Java executable and its metadata.
@@ -107,7 +94,7 @@ impl JavaRuntime {
         let source = match self.source {
             JavaSource::Bundled => 2,
             JavaSource::JavaHome => 1,
-            _ => 0,
+            JavaSource::Managed | JavaSource::Path | JavaSource::System => 0,
         };
         let architecture = match self.arch {
             Some(arch) if arch == native_arch => 2,

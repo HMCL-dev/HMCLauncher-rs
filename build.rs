@@ -19,7 +19,7 @@
 /// Point at the launcher's Windows resource script.
 const RESOURCE_FILE: &str = "resources/HMCL.rc";
 
-/// Set the four-part launcher version and embed the icon and version resource on Windows.
+/// Set the launcher version and embed the Windows resources.
 fn main() {
     let version = env!("CARGO_PKG_VERSION").replace('+', ".");
     let parts: Vec<_> = version.split('.').collect();
@@ -37,6 +37,7 @@ fn main() {
 
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=resources/HMCL.ico");
+    println!("cargo:rerun-if-changed=resources/HMCL.manifest");
     println!("cargo:rerun-if-changed={RESOURCE_FILE}");
     println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-env-changed=RC_{target}");
@@ -47,7 +48,7 @@ fn main() {
         compile_mingw_resources(&target, &macros);
     } else if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile(RESOURCE_FILE, &macros)
-            .manifest_optional()
+            .manifest_required()
             .unwrap();
     }
 }

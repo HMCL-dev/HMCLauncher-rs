@@ -7,6 +7,8 @@
 #define IDI_HMCL                        107
 #define IDC_HMCL                        109
 
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "HMCL.manifest"
+
 /////////////////////////////////////////////////////////////////////////////
 //
 // Icon

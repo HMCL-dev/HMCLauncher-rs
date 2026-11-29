@@ -1,7 +1,5 @@
 use core::fmt::{self, Display, Formatter};
 
-use crate::HMCL_EXPECTED_JAVA_MAJOR_VERSION;
-
 /// Numeric version of a Java runtime.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct JavaVersion {
@@ -71,8 +69,8 @@ impl JavaVersion {
     }
 
     /// Check whether the discovered runtime meets HMCL's minimum Java level.
-    pub(crate) fn is_acceptable(self) -> bool {
-        self.major >= HMCL_EXPECTED_JAVA_MAJOR_VERSION
+    pub(crate) fn is_acceptable(self, minimum_major: u16) -> bool {
+        self.major >= minimum_major
     }
 }
 

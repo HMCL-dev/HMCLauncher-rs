@@ -6,6 +6,8 @@ use zip::ZipArchive;
 pub(crate) struct Metadata {
     /// HMCL's version string, if present in the JAR.
     pub(crate) version: Option<String>,
+    /// Minimum Java major version, or 8 if the property is absent or invalid.
+    pub(crate) minimum_java_version: u16,
 }
 
 impl Metadata {
@@ -30,6 +32,11 @@ impl Metadata {
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid properties syntax"))?;
         Ok(Self {
             version: properties.remove("hmcl.version"),
+            minimum_java_version: properties
+                .get("hmcl.java.version.minimum")
+                .and_then(|value| value.trim().parse::<u16>().ok())
+                .filter(|&version| version > 0)
+                .unwrap_or(8),
         })
     }
 }
@@ -55,7 +62,7 @@ mod tests {
 
     #[test]
     fn reads_metadata_from_plain_and_prefixed_jars() {
-        let properties = b"# Build properties\nhmcl.version=old\nhmcl.version: 3.17.\\\n  3\n";
+        let properties = b"# Build properties\nhmcl.version=old\nhmcl.version: 3.17.\\\n  3\nhmcl.java.version.minimum=21\n";
         for (prefix, method) in [
             (&b""[..], CompressionMethod::Stored),
             (&b"MZ launcher"[..], CompressionMethod::Deflated),
@@ -64,6 +71,7 @@ mod tests {
             let archive = jar("assets/hmcl.properties", properties, method);
             let metadata = Metadata::from_jar(Cursor::new([prefix, &archive].concat())).unwrap();
             assert_eq!(metadata.version.as_deref(), Some("3.17.3"));
+            assert_eq!(metadata.minimum_java_version, 21);
         }
     }
 
@@ -102,5 +110,20 @@ mod tests {
         );
         let metadata = Metadata::from_jar(Cursor::new(archive)).unwrap();
         assert!(metadata.version.is_none());
+        assert_eq!(metadata.minimum_java_version, 8);
+    }
+
+    #[test]
+    fn defaults_to_java_8_for_invalid_minimum_versions() {
+        for value in ["", "0", "invalid", "65536"] {
+            let properties = format!("hmcl.java.version.minimum={value}");
+            let archive = jar(
+                "assets/hmcl.properties",
+                properties.as_bytes(),
+                CompressionMethod::Stored,
+            );
+            let metadata = Metadata::from_jar(Cursor::new(archive)).unwrap();
+            assert_eq!(metadata.minimum_java_version, 8);
+        }
     }
 }

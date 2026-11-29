@@ -36,13 +36,6 @@ use crate::java::{JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path, java_executable_name};
 
-/// Minimum Java major version for automatically selected runtimes.
-pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 =
-    match u16::from_str_radix(env!("HMCL_EXPECTED_JAVA_MAJOR_VERSION"), 10) {
-        Ok(version) if version > 0 => version,
-        _ => panic!("HMCL_EXPECTED_JAVA_MAJOR_VERSION must be an integer between 1 and 65535"),
-    };
-
 /// Expose the build-script-generated launcher version string to the runtime.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
@@ -121,7 +114,7 @@ pub fn run() -> i32 {
         log!("{message}");
     }
 
-    candidates.retain(|runtime| runtime.version.is_acceptable());
+    candidates.retain(|runtime| runtime.version.is_acceptable(metadata.minimum_java_version));
     // Keep discovery order when all preferences are equal.
     candidates
         .sort_by_cached_key(|runtime| Reverse(runtime.launch_priority(arch, Arch::is_supported)));
@@ -131,6 +124,6 @@ pub fn run() -> i32 {
         }
     }
 
-    ui::offer_java_download(arch.download_link());
+    ui::offer_java_download(arch.download_link(), metadata.minimum_java_version);
     1
 }

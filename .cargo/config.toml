@@ -1,8 +1,5 @@
 include = [{ path = "local.toml", optional = true }]
 
-[env]
-HMCL_EXPECTED_JAVA_MAJOR_VERSION = "17"
-
 [target.'cfg(all(target_os = "linux", target_env = "musl"))']
 linker = "rust-lld"
 rustflags = ["-C", "target-feature=+crt-static"]

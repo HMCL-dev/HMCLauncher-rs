@@ -50,19 +50,23 @@ pub(crate) fn show_error(text: &str) {
 }
 
 /// Offer the Java download page on Windows or display manual installation instructions.
-pub(crate) fn offer_java_download(url: Option<&str>) {
+pub(crate) fn offer_java_download(url: Option<&str>, minimum_java_version: u16) {
     let messages = crate::messages::current();
     let Some(url) = url else {
-        show_error(messages.install_java_manually);
+        show_error(&(messages.install_java_manually)(minimum_java_version));
         return;
     };
     cfg_select! {
         windows => {
-            if task_dialog(messages.download_java_prompt, Some(messages.open_java_download_page)) {
+            let prompt = (messages.download_java_prompt)(minimum_java_version);
+            if task_dialog(&prompt, Some(messages.open_java_download_page)) {
                 open_url(url);
             }
         }
-        unix => show_error(&format!("{}\n{url}", messages.install_java_manually)),
+        unix => show_error(&format!(
+            "{}\n{url}",
+            (messages.install_java_manually)(minimum_java_version)
+        )),
     }
 }
 

@@ -4,7 +4,6 @@ version = "2026.1.0+0"
 edition = "2024"
 
 [dependencies]
-const_format = "0.2"
 jprop = "0.2"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

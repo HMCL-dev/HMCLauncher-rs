@@ -36,7 +36,7 @@ use crate::java::{JavaOptions, JavaSource, find_java_runtimes, launch_jvm};
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path, java_executable_name};
 
-/// Minimum Java major version for launching with an installation outside the bundle or `HMCL_JAVA_HOME`.
+/// Minimum Java major version for automatically selected runtimes.
 pub(crate) const HMCL_EXPECTED_JAVA_MAJOR_VERSION: u16 =
     match u16::from_str_radix(env!("HMCL_EXPECTED_JAVA_MAJOR_VERSION"), 10) {
         Ok(version) if version > 0 => version,
@@ -119,12 +119,14 @@ pub fn run() -> i32 {
         // An explicit Java home is exclusive at launch time.
         candidates.retain(|runtime| runtime.source == JavaSource::HmclJavaHome);
     } else {
-        candidates.retain(|runtime| {
-            runtime.source == JavaSource::Bundled || runtime.version.is_acceptable()
-        });
-        // Try the bundled JVM first, then newer versions, keeping discovery order for ties.
+        candidates.retain(|runtime| runtime.version.is_acceptable());
+        // Keep discovery order when all preferences are equal.
         candidates.sort_by_key(|runtime| {
-            Reverse((runtime.source == JavaSource::Bundled, runtime.version))
+            Reverse((
+                runtime.arch == Some(arch),
+                runtime.source == JavaSource::Bundled,
+                runtime.version,
+            ))
         });
     }
     for runtime in candidates {

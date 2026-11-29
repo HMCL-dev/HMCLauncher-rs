@@ -1,3 +1,5 @@
+#[cfg(any(windows, all(target_os = "macos", target_arch = "x86_64")))]
+use std::sync::LazyLock;
 use std::{env, path::PathBuf};
 
 #[cfg(windows)]
@@ -65,6 +67,27 @@ pub enum Arch {
 }
 
 impl Arch {
+    /// Whether the current host is known to support executables of this architecture.
+    pub(crate) fn is_supported(self) -> bool {
+        if self == Self::target() || self == Self::current() {
+            return true;
+        }
+        cfg_select! {
+            windows => windows::is_arch_supported(self),
+            all(target_os = "macos", target_arch = "aarch64") => self == Self::X86_64
+                && std::path::Path::new("/usr/libexec/rosetta/runtime").is_file(),
+            _ => false,
+        }
+    }
+
+    /// Whether executables for this architecture use a 64-bit address space.
+    pub(crate) const fn is_64_bit(self) -> bool {
+        match self {
+            Self::X86 | Self::ARM32 => false,
+            Self::X86_64 | Self::ARM64 | Self::RISCV64 | Self::LOONGARCH64 | Self::MIPS64EL => true,
+        }
+    }
+
     /// Map architecture names used in JDK release files to launcher architectures.
     pub(crate) fn from_java_name(arch: &str) -> Option<Self> {
         match arch {
@@ -82,25 +105,27 @@ impl Arch {
     /// Return the native host architecture, falling back to [`Self::target`] if unknown.
     pub fn current() -> Self {
         cfg_select! {
-            windows => windows::detect_native_arch(),
+            windows => {
+                static NATIVE_ARCH: LazyLock<Arch> = LazyLock::new(windows::detect_native_arch);
+                *NATIVE_ARCH
+            }
             all(target_os = "macos", target_arch = "x86_64") => {
-                let mut translated: libc::c_int = 0;
-                let mut size = std::mem::size_of_val(&translated);
-                // Rosetta sets this flag for x86-64 processes running on Apple silicon.
-                let status = unsafe {
-                    libc::sysctlbyname(
-                        c"sysctl.proc_translated".as_ptr(),
-                        (&raw mut translated).cast(),
-                        &mut size,
-                        std::ptr::null_mut(),
-                        0,
-                    )
-                };
-                if status == 0 && translated == 1 {
-                    Self::ARM64
-                } else {
-                    Self::target()
-                }
+                static NATIVE_ARCH: LazyLock<Arch> = LazyLock::new(|| {
+                    let mut translated: libc::c_int = 0;
+                    let mut size = std::mem::size_of_val(&translated);
+                    // Rosetta sets this flag for x86-64 processes running on Apple silicon.
+                    let status = unsafe {
+                        libc::sysctlbyname(
+                            c"sysctl.proc_translated".as_ptr(),
+                            (&raw mut translated).cast(),
+                            &mut size,
+                            std::ptr::null_mut(),
+                            0,
+                        )
+                    };
+                    if status == 0 && translated == 1 { Arch::ARM64 } else { Arch::target() }
+                });
+                *NATIVE_ARCH
             }
             _ => Self::target(),
         }
@@ -118,19 +143,6 @@ impl Arch {
             target_arch = "loongarch64" => Self::LOONGARCH64,
             all(target_arch = "mips64", target_endian = "little") => Self::MIPS64EL,
             _ => compile_error!("Unsupported launcher target architecture"),
-        }
-    }
-
-    /// Whether this host can run x86-64 processes through system-provided translation.
-    pub(crate) fn supports_x86_64_translation(self) -> bool {
-        if self != Self::ARM64 {
-            return false;
-        }
-        cfg_select! {
-            windows => windows::supports_x86_64_translation(),
-            target_os = "macos" => cfg!(target_arch = "x86_64")
-                || std::path::Path::new("/usr/libexec/rosetta/runtime").is_file(),
-            _ => false,
         }
     }
 
@@ -159,9 +171,7 @@ impl Arch {
             Self::MIPS64EL => "mips64el",
         }
     }
-}
 
-impl Arch {
     /// Return the HMCL-managed runtime directory name, if available for this platform.
     pub const fn hmcl_java_dir(self) -> Option<&'static str> {
         cfg_select! {
@@ -229,7 +239,11 @@ mod windows {
     use std::path::Path;
     use windows_sys::Win32::Foundation::{FARPROC, HANDLE};
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-    use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE;
+    use windows_sys::Win32::System::SystemInformation::{
+        IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM,
+        IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_ARMNT, IMAGE_FILE_MACHINE_I386,
+        IMAGE_FILE_MACHINE_THUMB,
+    };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     use windows_sys::core::{HRESULT, w};
 
@@ -242,43 +256,55 @@ mod windows {
         unsafe { GetProcAddress(module, name.as_ptr().cast()) }
     }
 
-    /// Query whether Windows can launch x86-64 user-mode processes.
-    pub(super) fn supports_x86_64_translation() -> bool {
-        use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_AMD64;
+    /// PE machine types, with the preferred identifier for each architecture first.
+    const MACHINE_ARCHES: &[(IMAGE_FILE_MACHINE, Arch)] = &[
+        (IMAGE_FILE_MACHINE_I386, Arch::X86),
+        (IMAGE_FILE_MACHINE_AMD64, Arch::X86_64),
+        (IMAGE_FILE_MACHINE_ARMNT, Arch::ARM32),
+        (IMAGE_FILE_MACHINE_ARM64, Arch::ARM64),
+        (0x5064, Arch::RISCV64),
+        (0x6264, Arch::LOONGARCH64),
+        (IMAGE_FILE_MACHINE_ARM, Arch::ARM32),
+        (IMAGE_FILE_MACHINE_THUMB, Arch::ARM32),
+    ];
+
+    /// Query Windows for user-mode support for this architecture.
+    pub(super) fn is_arch_supported(arch: Arch) -> bool {
         use windows_sys::Win32::System::Threading::{MACHINE_ATTRIBUTES, UserEnabled};
 
-        let Some(address) = kernel32_proc(c"GetMachineTypeAttributes") else {
+        let Some(&(machine, _)) = MACHINE_ARCHES
+            .iter()
+            .find(|(_, candidate)| *candidate == arch)
+        else {
             return false;
         };
-        // The export takes a machine identifier and writes its supported execution modes.
-        let query: unsafe extern "system" fn(u16, *mut MACHINE_ATTRIBUTES) -> HRESULT =
-            unsafe { std::mem::transmute(address) };
-        let mut attributes = 0;
-        let result = unsafe { query(IMAGE_FILE_MACHINE_AMD64, &mut attributes) };
-        result == 0 && attributes & UserEnabled != 0
+        if let Some(address) = kernel32_proc(c"GetMachineTypeAttributes") {
+            let query: unsafe extern "system" fn(
+                IMAGE_FILE_MACHINE,
+                *mut MACHINE_ATTRIBUTES,
+            ) -> HRESULT = unsafe { std::mem::transmute(address) };
+            let mut attributes = 0;
+            let result = unsafe { query(machine, &mut attributes) };
+            return result == 0 && attributes & UserEnabled != 0;
+        }
+        // Older Windows versions can report support for 32-bit WOW64 guests.
+        if !arch.is_64_bit()
+            && let Some(address) = kernel32_proc(c"IsWow64GuestMachineSupported")
+        {
+            let query: unsafe extern "system" fn(IMAGE_FILE_MACHINE, *mut i32) -> HRESULT =
+                unsafe { std::mem::transmute(address) };
+            let mut supported = 0;
+            let result = unsafe { query(machine, &mut supported) };
+            return result == 0 && supported != 0;
+        }
+        false
     }
 
     /// Map a Windows machine identifier to a known launcher architecture.
-    const fn arch_from_machine(machine: IMAGE_FILE_MACHINE) -> Option<Arch> {
-        use windows_sys::Win32::System::SystemInformation::{
-            IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM, IMAGE_FILE_MACHINE_ARM64,
-            IMAGE_FILE_MACHINE_ARMNT, IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_THUMB,
-        };
-
-        const IMAGE_FILE_MACHINE_RISCV64: IMAGE_FILE_MACHINE = 0x5064;
-        const IMAGE_FILE_MACHINE_LOONGARCH64: IMAGE_FILE_MACHINE = 0x6264;
-
-        match machine {
-            IMAGE_FILE_MACHINE_I386 => Some(Arch::X86),
-            IMAGE_FILE_MACHINE_AMD64 => Some(Arch::X86_64),
-            IMAGE_FILE_MACHINE_ARM | IMAGE_FILE_MACHINE_ARMNT | IMAGE_FILE_MACHINE_THUMB => {
-                Some(Arch::ARM32)
-            }
-            IMAGE_FILE_MACHINE_ARM64 => Some(Arch::ARM64),
-            IMAGE_FILE_MACHINE_RISCV64 => Some(Arch::RISCV64),
-            IMAGE_FILE_MACHINE_LOONGARCH64 => Some(Arch::LOONGARCH64),
-            _ => None,
-        }
+    fn arch_from_machine(machine: IMAGE_FILE_MACHINE) -> Option<Arch> {
+        MACHINE_ARCHES
+            .iter()
+            .find_map(|&(id, arch)| (id == machine).then_some(arch))
     }
 
     /// Return the native Windows architecture, falling back to the build target if unrecognized.
@@ -386,6 +412,13 @@ mod windows {
 
 #[cfg(test)]
 mod tests {
+    /// Both the native and the currently executing architecture are known to work.
+    #[test]
+    fn supports_native_and_running_architectures() {
+        assert!(super::Arch::current().is_supported());
+        assert!(super::Arch::target().is_supported());
+    }
+
     /// Windows architectures without HMCL resources have neither a managed directory nor a download URL.
     #[cfg(windows)]
     #[test]

@@ -102,7 +102,7 @@ impl JavaRuntime {
     pub(crate) fn launch_priority(
         &self,
         native_arch: Arch,
-        translates_x86_64: bool,
+        is_arch_supported: impl Fn(Arch) -> bool,
     ) -> (u8, u8, JavaVersion) {
         let source = match self.source {
             JavaSource::Bundled => 2,
@@ -111,7 +111,7 @@ impl JavaRuntime {
         };
         let architecture = match self.arch {
             Some(arch) if arch == native_arch => 2,
-            Some(Arch::X86_64) if translates_x86_64 => 1,
+            Some(arch) if arch.is_64_bit() && is_arch_supported(arch) => 1,
             _ => 0,
         };
         (source, architecture, self.version)
@@ -183,7 +183,7 @@ fn parse_release(release: &str) -> (JavaVersion, Option<Arch>) {
 mod tests {
     use super::*;
 
-    /// Source outranks architecture, and only supported translation outranks other architectures.
+    /// Source outranks architecture, and only supported 64-bit alternatives are preferred.
     #[test]
     fn ranks_java_candidates_on_arm64() {
         use Arch::{ARM64, RISCV64, X86, X86_64};
@@ -206,12 +206,14 @@ mod tests {
 
         let priorities = candidates
             .each_ref()
-            .map(|jre| jre.launch_priority(ARM64, true));
+            .map(|jre| jre.launch_priority(ARM64, |arch| matches!(arch, X86 | X86_64)));
         assert!(priorities.is_sorted_by(|a, b| a > b));
+        assert_eq!(priorities[1].1, 0);
         let priorities = candidates
             .each_ref()
-            .map(|jre| jre.launch_priority(ARM64, false));
+            .map(|jre| jre.launch_priority(ARM64, |arch| arch == RISCV64));
         assert!(priorities[3] < priorities[4]);
+        assert_eq!(priorities[4].1, 1);
     }
 
     /// Legacy update numbers and modern version suffixes produce comparable versions.

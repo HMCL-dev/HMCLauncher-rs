@@ -122,9 +122,9 @@ pub fn run() -> i32 {
     }
 
     candidates.retain(|runtime| runtime.version.is_acceptable());
-    let translates_x86_64 = arch.supports_x86_64_translation();
     // Keep discovery order when all preferences are equal.
-    candidates.sort_by_key(|runtime| Reverse(runtime.launch_priority(arch, translates_x86_64)));
+    candidates
+        .sort_by_cached_key(|runtime| Reverse(runtime.launch_priority(arch, Arch::is_supported)));
     for runtime in candidates {
         if launch_jvm(&runtime.executable_path, &options) {
             return 0;

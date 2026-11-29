@@ -16,6 +16,7 @@ mod java;
 /// Language tags and the user's preferred UI locales.
 pub mod locale;
 mod messages;
+mod metadata;
 /// Host architectures and platform-specific Java locations.
 pub mod platform;
 /// Local time for launcher log timestamps.
@@ -27,10 +28,12 @@ mod win32;
 use core::cmp::Reverse;
 use core::fmt::Write;
 use std::env;
+use std::fs::File;
 use std::path::Path;
 
 use crate::debug::log;
 use crate::java::{JavaOptions, JavaSource, find_java_runtimes, launch_jvm};
+use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path, java_executable_name};
 
 /// Minimum Java major version for launching with an installation outside the bundle or `HMCL_JAVA_HOME`.
@@ -86,6 +89,15 @@ pub fn run() -> i32 {
         ui::show_error(messages::current().invalid_jvm_options);
         return 1;
     };
+    let metadata = File::open(workdir.join(jar_path))
+        .and_then(Metadata::from_jar)
+        .unwrap_or_else(|error| {
+            log!("Failed to read assets/hmcl.properties: {error}");
+            Metadata::default()
+        });
+    if let Some(version) = &metadata.version {
+        log!("HMCL version: {version}");
+    }
 
     let hmcl_java_home = env_path("HMCL_JAVA_HOME");
     let mut candidates = find_java_runtimes(

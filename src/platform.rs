@@ -57,7 +57,7 @@ pub enum Arch {
 }
 
 impl Arch {
-    /// Whether the current host is known to support executables of this architecture.
+    /// Whether the launcher should try executables of this architecture on the current host.
     pub(crate) fn is_supported(self) -> bool {
         if self == Self::target() || self == Self::current() {
             return true;
@@ -259,7 +259,7 @@ mod windows {
         (IMAGE_FILE_MACHINE_THUMB, Arch::ARM32),
     ];
 
-    /// Query Windows for user-mode support for this architecture.
+    /// Check whether Windows can launch a guest executable of this architecture.
     pub(super) fn is_arch_supported(arch: Arch) -> bool {
         use windows_sys::Win32::System::Threading::{MACHINE_ATTRIBUTES, UserEnabled};
 
@@ -276,7 +276,9 @@ mod windows {
             ) -> HRESULT = unsafe { std::mem::transmute(address) };
             let mut attributes = 0;
             let result = unsafe { query(machine, &mut attributes) };
-            return result == 0 && attributes & UserEnabled != 0;
+            if result == 0 {
+                return attributes & UserEnabled != 0;
+            }
         }
         // Older Windows versions can report support for 32-bit WOW64 guests.
         if !arch.is_64_bit()
@@ -286,9 +288,12 @@ mod windows {
                 unsafe { std::mem::transmute(address) };
             let mut supported = 0;
             let result = unsafe { query(machine, &mut supported) };
-            return result == 0 && supported != 0;
+            if result == 0 {
+                return supported != 0;
+            }
         }
-        false
+        // On older x64 Windows, let CreateProcess determine whether WOW64 is available.
+        arch == Arch::X86 && Arch::current() == Arch::X86_64
     }
 
     /// Map a Windows machine identifier to a known launcher architecture.

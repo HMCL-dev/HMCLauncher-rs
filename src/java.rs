@@ -13,7 +13,7 @@ pub(crate) use discovery::{find_java_in_home, find_java_runtimes, validate_user_
 pub(crate) use options::JavaOptions;
 pub(crate) use version::JavaVersion;
 
-/// Launch HMCL, replacing the current process on Unix. Return false on launch failure.
+/// Launch HMCL, replacing the current process on Unix. On Windows, an early nonzero exit is a failure.
 pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
     let mut command = Command::new(executable);
 
@@ -40,8 +40,16 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
     cfg_select! {
         windows => {
             let error = match command.spawn() {
-                Ok(_) => {
-                    log!("Successfully launched HMCL with {path}");
+                Ok(mut child) => {
+                    match early_exit_status(&mut child) {
+                        Ok(Some(status)) if !status.success() => {
+                            log!("Java exited during startup with {status}: {path}");
+                            return false;
+                        }
+                        Err(error) => log!("Could not check Java process status for {path}: {error}"),
+                        _ => {}
+                    }
+                    log!("Started Java process: {path}");
                     return true;
                 }
                 Err(error) => error,
@@ -56,6 +64,24 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
     }
     log!("Failed to launch HMCL with {path}: {error}");
     false
+}
+
+/// Return the exit status if Java terminates within the startup observation window.
+#[cfg(windows)]
+fn early_exit_status(
+    child: &mut std::process::Child,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+    const STARTUP_WAIT_MS: u32 = 1_000;
+    // The child owns the process handle throughout the wait.
+    match unsafe { WaitForSingleObject(child.as_raw_handle(), STARTUP_WAIT_MS) } {
+        WAIT_OBJECT_0 => child.wait().map(Some),
+        WAIT_TIMEOUT => Ok(None),
+        _ => Err(std::io::Error::last_os_error()),
+    }
 }
 
 /// A source that supplied a Java executable during discovery.

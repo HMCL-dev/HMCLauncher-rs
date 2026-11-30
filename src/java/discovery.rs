@@ -2,7 +2,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use super::{JavaRuntime, JavaSource};
+use super::{JavaRuntime, JavaSelectionError, JavaSource};
 #[cfg(unix)]
 use crate::platform::is_executable_file;
 #[cfg(windows)]
@@ -119,10 +119,12 @@ pub(crate) fn find_java_runtimes(
 }
 
 /// Check a selected Java executable against the host architecture and required Java version.
-pub(crate) fn validate_user_java(path: &Path, minimum_version: u16) -> bool {
-    resolve_user_java(path).is_some_and(|executable| {
-        JavaRuntime::from_executable(executable, JavaSource::User).is_compatible(minimum_version)
-    })
+pub(crate) fn validate_user_java(
+    path: &Path,
+    minimum_version: u16,
+) -> Result<(), JavaSelectionError> {
+    let executable = resolve_user_java(path).ok_or(JavaSelectionError::InvalidExecutable)?;
+    JavaRuntime::from_executable(executable, JavaSource::User).check_compatibility(minimum_version)
 }
 
 /// Resolve the absolute path to a user-selected Java executable.
@@ -363,10 +365,19 @@ mod tests {
         fs::write(blocked.join("java"), b"").unwrap();
         fs::set_permissions(blocked.join("java"), fs::Permissions::from_mode(0o600)).unwrap();
 
-        assert!(validate_user_java(&shim.join("java"), 21));
-        assert!(!validate_user_java(&java, 22));
-        assert!(!validate_user_java(&blocked.join("java"), 21));
-        assert!(!validate_user_java(&home, 21));
+        assert_eq!(validate_user_java(&shim.join("java"), 21), Ok(()));
+        assert_eq!(
+            validate_user_java(&java, 22),
+            Err(JavaSelectionError::TooOld(21))
+        );
+        assert_eq!(
+            validate_user_java(&blocked.join("java"), 21),
+            Err(JavaSelectionError::InvalidExecutable)
+        );
+        assert_eq!(
+            validate_user_java(&home, 21),
+            Err(JavaSelectionError::InvalidExecutable)
+        );
         let mut found = Vec::new();
         let path = env::join_paths([blocked, shim]).unwrap();
         search_java_in_path(&mut found, &path);
@@ -380,16 +391,22 @@ mod tests {
         );
         assert_eq!(found[0].executable_path, expected_path);
         assert_eq!(found[0].version.to_string(), "21.0.7.0");
-        assert!(found[0].is_compatible(21));
+        assert_eq!(found[0].check_compatibility(21), Ok(()));
         found[0].arch = None;
-        assert!(!found[0].is_compatible(21));
+        assert_eq!(
+            found[0].check_compatibility(21),
+            Err(JavaSelectionError::UnknownArch)
+        );
         add_java(&mut found, expected_path, JavaSource::User);
         assert_eq!(found.len(), 1);
         assert_eq!(
             found[0].sources,
             [JavaSource::Path, JavaSource::JavaHome, JavaSource::User].into()
         );
-        assert!(!found[0].is_compatible(21));
+        assert_eq!(
+            found[0].check_compatibility(21),
+            Err(JavaSelectionError::UnknownArch)
+        );
         assert!(!bin.join("java.started").exists());
         fs::remove_dir_all(root).unwrap();
     }

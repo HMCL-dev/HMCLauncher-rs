@@ -137,7 +137,10 @@ pub fn run() -> i32 {
         .sort_by_cached_key(|runtime| Reverse(runtime.launch_priority(arch, Arch::is_supported)));
     let mut last_failure = None;
     for runtime in candidates {
-        if runtime.is_compatible(metadata.minimum_java_version) {
+        if runtime
+            .check_compatibility(metadata.minimum_java_version)
+            .is_ok()
+        {
             match launch_jvm(&runtime.executable_path, &options) {
                 Ok(()) => return 0,
                 Err(error) => last_failure = Some((runtime.executable_path, error)),
@@ -150,12 +153,16 @@ pub fn run() -> i32 {
     }
 
     let download_url = arch.download_link();
-    let mut retry = false;
-    while let Some(executable) = ui::select_java(download_url, metadata.minimum_java_version, retry)
+    let mut selection_error = None;
+    while let Some(executable) =
+        ui::select_java(download_url, metadata.minimum_java_version, selection_error)
     {
-        retry = true;
-        if !validate_user_java(&executable, metadata.minimum_java_version) {
-            log!("Incompatible Java executable: {}", executable.display());
+        if let Err(error) = validate_user_java(&executable, metadata.minimum_java_version) {
+            log!(
+                "Incompatible Java executable: {} ({error:?})",
+                executable.display()
+            );
+            selection_error = Some(error);
             continue;
         }
         // A successful launch on Unix replaces this process.

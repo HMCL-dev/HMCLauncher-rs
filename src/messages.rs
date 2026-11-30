@@ -1,4 +1,6 @@
+use crate::java::JavaSelectionError::{self, *};
 use crate::locale::Locale;
+use crate::platform::{Arch, JAVA_EXECUTABLE_NAME};
 
 /// Dialog text for one launcher translation.
 pub(crate) struct Messages {
@@ -16,10 +18,16 @@ pub(crate) struct Messages {
     pub(crate) invalid_jvm_options: &'static str,
     /// Shown when no compatible Java was found.
     pub(crate) select_java_prompt: fn(u16) -> String,
+    /// Installation guidance for the Unix prompt.
+    #[cfg(unix)]
+    pub(crate) java_install_hint: &'static str,
     /// Shown when the selected executable fails validation.
-    pub(crate) invalid_selected_java: &'static str,
-    /// Label for choosing a Java executable.
+    pub(crate) invalid_selected_java: fn(JavaSelectionError, u16) -> String,
+    /// Action for choosing an installed Java runtime.
+    #[cfg(windows)]
     pub(crate) select_java: &'static str,
+    /// File picker title for selecting the executable.
+    pub(crate) select_java_executable: &'static str,
     /// Button that opens the Java download page in the user's browser.
     #[cfg(windows)]
     pub(crate) open_java_download_page: &'static str,
@@ -34,15 +42,23 @@ pub(crate) const EN: Messages = Messages {
     java_early_exit: |code| {
         format!("HMCL could not start.\nJava exited with code {code} during startup.")
     },
-    select_java_prompt: |major| {
-        format!(
-            "HMCL requires Java {major} or later.\nSelect an installed Java executable, or install Java and restart HMCL."
-        )
+    select_java_prompt: |major| format!("HMCL requires Java {major} or later."),
+    #[cfg(unix)]
+    java_install_hint: "Select an installed Java executable, or install Java and restart HMCL.",
+    invalid_selected_java: |error, minimum| {
+        match error {
+        InvalidExecutable => format!("Select {JAVA_EXECUTABLE_NAME} from the bin folder of your Java installation."),
+        UnknownVersion => "HMCL could not read the Java version from this installation.\nSelect another Java installation.".into(),
+        TooOld(major) => format!("Java {major} is too old for HMCL. Please select Java {minimum} or later."),
+        UnknownArch => format!("HMCL could not identify the processor architecture of this Java installation.\nSelect Java for {}.", Arch::current().display_name()),
+        UnsupportedArch(arch) => format!("This computer cannot run Java for {}.\nSelect Java for {}.", arch.display_name(), Arch::current().display_name()),
+    }
     },
-    invalid_selected_java: "The selected file is not a compatible Java executable.",
-    select_java: "Select Java executable",
     #[cfg(windows)]
-    open_java_download_page: "Download Java",
+    select_java: "Select an installed Java runtime",
+    select_java_executable: "Select Java executable",
+    #[cfg(windows)]
+    open_java_download_page: "Download Java\nOpen the download page in your browser",
 };
 
 pub(crate) const ZH_HANS: Messages = Messages {
@@ -52,15 +68,32 @@ pub(crate) const ZH_HANS: Messages = Messages {
     invalid_java_home: "HMCL_JAVA_HOME 所指向的 Java 路径无效。\n请更新或删除该变量。",
     java_start_error: "HMCL 无法启动。\n系统无法运行 Java 可执行文件。",
     java_early_exit: |code| format!("HMCL 无法启动。\nJava 在启动 HMCL 时退出，退出码为 {code}。"),
-    select_java_prompt: |major| {
-        format!(
-            "HMCL 需要 Java {major} 或更高版本。\n请选择已安装的 Java 可执行文件，或安装 Java 后重新启动 HMCL。"
-        )
+    select_java_prompt: |major| format!("HMCL 需要 Java {major} 或更高版本。"),
+    #[cfg(unix)]
+    java_install_hint: "请选择已安装的 Java 可执行文件，或安装 Java 后重新启动 HMCL。",
+    invalid_selected_java: |error, minimum| match error {
+        InvalidExecutable => {
+            format!("请选择 Java 安装目录下 bin 文件夹中的 {JAVA_EXECUTABLE_NAME}。")
+        }
+        UnknownVersion => "无法读取这份 Java 的版本号。\n请选择另一份已安装的 Java。".into(),
+        TooOld(major) => {
+            format!("所选 Java 版本过低（Java {major}），请选择 Java {minimum} 或更高版本。")
+        }
+        UnknownArch => format!(
+            "无法识别这份 Java 适用的处理器架构。\n请选择适用于 {} 的 Java。",
+            Arch::current().display_name()
+        ),
+        UnsupportedArch(arch) => format!(
+            "这台电脑无法运行 {} 版 Java。\n请选择适用于 {} 的 Java。",
+            arch.display_name(),
+            Arch::current().display_name()
+        ),
     },
-    invalid_selected_java: "所选文件不是兼容的 Java 可执行文件。",
-    select_java: "选择 Java 可执行文件",
     #[cfg(windows)]
-    open_java_download_page: "下载 Java",
+    select_java: "选择已安装的 Java",
+    select_java_executable: "选择 Java 可执行文件",
+    #[cfg(windows)]
+    open_java_download_page: "下载 Java\n在浏览器中打开下载页",
 };
 
 pub(crate) const ZH_HANT: Messages = Messages {
@@ -69,16 +102,35 @@ pub(crate) const ZH_HANT: Messages = Messages {
     metadata_error: "HMCL 無法啟動。\n檔案可能不完整或已損毀，請重新下載 HMCL 後再試。",
     invalid_java_home: "HMCL_JAVA_HOME 指定的 Java 路徑無效。\n請將此環境變數設為有效的 Java 安裝路徑，或移除此變數。",
     java_start_error: "HMCL 無法啟動。\n系統無法執行 Java 執行檔。",
-    java_early_exit: |code| format!("HMCL 無法啟動。\nJava 在啟動 HMCL 時結束，結束代碼為 {code}。"),
-    select_java_prompt: |major| {
-        format!(
-            "HMCL 需要 Java {major} 或更新版本。\n請選擇已安裝的 Java 執行檔，或在安裝 Java 後重新啟動 HMCL。"
-        )
+    java_early_exit: |code| {
+        format!("HMCL 無法啟動。\nJava 在啟動 HMCL 時結束，結束代碼為 {code}。")
     },
-    invalid_selected_java: "所選檔案不是相容的 Java 執行檔。",
-    select_java: "選擇 Java 執行檔",
+    select_java_prompt: |major| format!("HMCL 需要 Java {major} 或更新版本。"),
+    #[cfg(unix)]
+    java_install_hint: "請選擇已安裝的 Java 執行檔，或在安裝 Java 後重新啟動 HMCL。",
+    invalid_selected_java: |error, minimum| match error {
+        InvalidExecutable => {
+            format!("請選擇 Java 安裝目錄下 bin 資料夾中的 {JAVA_EXECUTABLE_NAME}。")
+        }
+        UnknownVersion => "無法讀取這份 Java 的版本號碼。\n請選擇另一份已安裝的 Java。".into(),
+        TooOld(major) => {
+            format!("所選 Java 版本過低（Java {major}），請選擇 Java {minimum} 或更新版本。")
+        }
+        UnknownArch => format!(
+            "無法辨識這份 Java 適用的處理器架構。\n請選擇適用於 {} 的 Java。",
+            Arch::current().display_name()
+        ),
+        UnsupportedArch(arch) => format!(
+            "這台電腦無法執行 {} 版 Java。\n請選擇適用於 {} 的 Java。",
+            arch.display_name(),
+            Arch::current().display_name()
+        ),
+    },
     #[cfg(windows)]
-    open_java_download_page: "下載 Java",
+    select_java: "選擇已安裝的 Java",
+    select_java_executable: "選擇 Java 執行檔",
+    #[cfg(windows)]
+    open_java_download_page: "下載 Java\n在瀏覽器中開啟下載頁面",
 };
 
 /// Return the translation for the user's preferred UI languages, defaulting to English.

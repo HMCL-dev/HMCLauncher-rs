@@ -52,18 +52,18 @@ pub(crate) fn show_error(text: &str) {
 pub(crate) fn select_java(
     url: Option<&str>,
     minimum_java_version: u16,
-    retry: bool,
+    error: Option<crate::java::JavaSelectionError>,
 ) -> Option<PathBuf> {
     let messages = crate::messages::current();
-    let mut prompt = (messages.select_java_prompt)(minimum_java_version);
-    if retry {
-        prompt = format!("{}\n{prompt}", messages.invalid_selected_java);
-    }
+    let prompt = match error {
+        Some(error) => (messages.invalid_selected_java)(error, minimum_java_version),
+        None => (messages.select_java_prompt)(minimum_java_version),
+    };
     cfg_select! {
         windows => {
             let actions = [messages.select_java, messages.open_java_download_page];
             match task_dialog(&prompt, if url.is_some() { &actions } else { &actions[..1] }) {
-                Some(0) => choose_java_exe(messages.select_java),
+                Some(0) => choose_java_exe(messages.select_java_executable),
                 Some(1) => {
                     open_url(url?);
                     None
@@ -75,11 +75,14 @@ pub(crate) fn select_java(
             use std::ffi::OsStr;
             use std::os::unix::ffi::OsStrExt;
 
+            let mut prompt = prompt;
+            prompt.push('\n');
+            prompt.push_str(messages.java_install_hint);
             if let Some(url) = url {
                 prompt.push('\n');
                 prompt.push_str(url);
             }
-            let title = messages.select_java;
+            let title = messages.select_java_executable;
             cfg_select! {
                 target_os = "macos" => {
                     let output = std::process::Command::new("/usr/bin/osascript")
@@ -198,7 +201,8 @@ fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     use windows_sys::Win32::Foundation::S_OK;
     use windows_sys::Win32::UI::Controls::{
         TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_ERROR_ICON, TD_WARNING_ICON,
-        TDCBF_CANCEL_BUTTON, TDCBF_CLOSE_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TaskDialogIndirect,
+        TDCBF_CANCEL_BUTTON, TDCBF_CLOSE_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
+        TDF_USE_COMMAND_LINKS, TaskDialogIndirect,
     };
     use windows_sys::core::w;
 
@@ -233,6 +237,7 @@ fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
         ..Default::default()
     };
     if !buttons.is_empty() {
+        config.dwFlags |= TDF_USE_COMMAND_LINKS;
         config.pButtons = buttons.as_ptr();
         config.cButtons = buttons.len() as u32;
         config.nDefaultButton = ACTION_ID;

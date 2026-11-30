@@ -4,7 +4,7 @@ use core::fmt::{self, Display, Formatter};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct JavaVersion {
     /// Java major version. Zero denotes an unknown version in diagnostics.
-    major: u16,
+    pub(super) major: u16,
     /// Second component of the executable's file version.
     minor: u16,
     /// Third component of the executable's file version.
@@ -66,11 +66,6 @@ impl JavaVersion {
             (info.dwFileVersionLS >> 16) as u16,
             info.dwFileVersionLS as u16,
         ]))
-    }
-
-    /// Check whether the discovered runtime meets HMCL's minimum Java level.
-    pub(crate) fn is_acceptable(self, minimum_major: u16) -> bool {
-        self.major >= minimum_major
     }
 }
 

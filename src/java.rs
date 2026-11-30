@@ -122,10 +122,39 @@ pub struct JavaRuntime {
     pub executable_path: PathBuf,
 }
 
+/// Reason a Java executable cannot be used to launch HMCL.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JavaSelectionError {
+    /// The selected path does not resolve to a runnable Java executable.
+    InvalidExecutable,
+    /// The runtime metadata does not identify a Java version.
+    UnknownVersion,
+    /// The detected major version is below HMCL's minimum.
+    TooOld(u16),
+    /// The runtime metadata does not identify a recognized architecture.
+    UnknownArch,
+    /// The host cannot run the detected architecture.
+    UnsupportedArch(Arch),
+}
+
 impl JavaRuntime {
     /// Require the minimum Java version and a known, supported architecture.
-    pub(crate) fn is_compatible(&self, minimum_version: u16) -> bool {
-        self.version.is_acceptable(minimum_version) && self.arch.is_some_and(Arch::is_supported)
+    pub(crate) fn check_compatibility(
+        &self,
+        minimum_version: u16,
+    ) -> Result<(), JavaSelectionError> {
+        let major = self.version.major;
+        if major == 0 {
+            return Err(JavaSelectionError::UnknownVersion);
+        }
+        if major < minimum_version {
+            return Err(JavaSelectionError::TooOld(major));
+        }
+        let arch = self.arch.ok_or(JavaSelectionError::UnknownArch)?;
+        if !arch.is_supported() {
+            return Err(JavaSelectionError::UnsupportedArch(arch));
+        }
+        Ok(())
     }
 
     /// Rank automatic launch candidates by source, architecture, and then version.
@@ -214,6 +243,25 @@ fn parse_release(release: &str) -> (JavaVersion, Option<Arch>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Report a detected old version separately from unreadable runtime metadata.
+    #[test]
+    fn explains_java_selection_failures() {
+        for (major, arch, expected) in [
+            (0, None, Err(JavaSelectionError::UnknownVersion)),
+            (8, None, Err(JavaSelectionError::TooOld(8))),
+            (21, None, Err(JavaSelectionError::UnknownArch)),
+            (21, Some(Arch::current()), Ok(())),
+        ] {
+            let runtime = JavaRuntime {
+                version: JavaVersion::from([major, 0, 0, 0]),
+                arch,
+                sources: BTreeSet::new(),
+                executable_path: PathBuf::new(),
+            };
+            assert_eq!(runtime.check_compatibility(21), expected);
+        }
+    }
 
     /// Source outranks architecture, and only supported 64-bit alternatives are preferred.
     #[test]

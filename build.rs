@@ -37,6 +37,18 @@ fn main() {
     let display_version = package_version.replace('+', ".");
     let target = std::env::var("TARGET").expect("TARGET is not set by Cargo");
 
+    println!("cargo:rustc-check-cfg=cfg(hmcl_winxp)");
+    let winxp = cfg!(feature = "winxp") && target == "i686-win7-windows-msvc";
+    if winxp {
+        println!("cargo:rustc-cfg=hmcl_winxp");
+        println!("cargo:rerun-if-env-changed=VC_LTL");
+        println!("cargo:rerun-if-env-changed=YY_THUNKS");
+        println!("cargo:rerun-if-env-changed=VC_LTL_URL");
+        println!("cargo:rerun-if-env-changed=YY_THUNKS_URL");
+        #[cfg(feature = "winxp")]
+        thunk::thunk();
+    }
+
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=resources/HMCL.ico");
     println!("cargo:rerun-if-changed=resources/HMCL.manifest");
@@ -52,7 +64,8 @@ fn main() {
     let out_dir =
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is not set by Cargo"));
     std::fs::write(out_dir.join("hmcl_version.h"), format!(
-        "#define PROJECT_VERSION_STRING \"{display_version}\"\n#define PROJECT_VERSION_NUMERIC {major},{minor},{patch},{revision}\n"
+        "#define PROJECT_VERSION_STRING \"{display_version}\"\n#define PROJECT_VERSION_NUMERIC {major},{minor},{patch},{revision}\n#define HMCL_WINXP {}\n",
+        u8::from(winxp)
     )).expect("Failed to write hmcl_version.h");
     if cfg!(all(windows, target_env = "msvc")) && target == "i686-win7-windows-gnu" {
         compile_mingw_resources(&target, &out_dir);

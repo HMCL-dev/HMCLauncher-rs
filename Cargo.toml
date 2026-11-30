@@ -3,6 +3,10 @@ name = "HMCLauncher"
 version = "2026.1.3"
 edition = "2024"
 
+[features]
+# Enable Windows XP compatibility for i686-win7-windows-msvc builds.
+winxp = ["dep:thunk-rs"]
+
 [dependencies]
 jprop = "0.2"
 serde = { version = "1", features = ["derive"] }
@@ -35,6 +39,7 @@ windows-sys = { version = "0.60.2", features = [
 
 [build-dependencies]
 embed-resource = "3.0"
+thunk-rs = { version = "0.3.5", optional = true, default-features = false, features = ["xp", "subsystem_windows"] }
 
 [profile.dev]
 panic = "abort"

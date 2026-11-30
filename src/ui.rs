@@ -195,7 +195,7 @@ fn choose_java_exe(title: &str) -> Option<PathBuf> {
 
 /// Show the first line as the main instruction and the remaining text as the body.
 /// Return the index of the selected action, or None if the dialog closes.
-#[cfg(windows)]
+#[cfg(all(windows, not(hmcl_winxp)))]
 fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     use std::ptr;
     use windows_sys::Win32::Foundation::{HWND, S_OK};
@@ -300,6 +300,105 @@ fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     buttons
         .iter()
         .position(|button| button.nButtonID == selected)
+}
+
+/// Use the classic Windows dialogs available on XP.
+#[cfg(hmcl_winxp)]
+fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
+    use std::ptr;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DialogBoxParamW, EndDialog, GetDlgItem, IDCANCEL, IDOK, MB_ICONERROR, MessageBoxW, SW_HIDE,
+        SetDlgItemTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_INITDIALOG,
+    };
+    use windows_sys::core::w;
+
+    // Dialog and control IDs in resources/HMCL.rc.
+    const IDD_JAVA: usize = 110;
+    const IDC_PROMPT: i32 = 111;
+    const IDC_DOWNLOAD: i32 = 112;
+
+    struct Labels {
+        prompt: Vec<u16>,
+        select: Vec<u16>,
+        download: Option<Vec<u16>>,
+    }
+
+    unsafe extern "system" fn dialog_proc(
+        hwnd: HWND,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+    ) -> isize {
+        match message {
+            WM_INITDIALOG => {
+                // DialogBoxParamW keeps the caller's labels alive throughout this modal call.
+                let labels = unsafe { &*(lparam as *const Labels) };
+                unsafe {
+                    SetDlgItemTextW(hwnd, IDC_PROMPT, labels.prompt.as_ptr());
+                    SetDlgItemTextW(hwnd, IDOK, labels.select.as_ptr());
+                    if let Some(download) = &labels.download {
+                        SetDlgItemTextW(hwnd, IDC_DOWNLOAD, download.as_ptr());
+                    } else {
+                        ShowWindow(GetDlgItem(hwnd, IDC_DOWNLOAD), SW_HIDE);
+                    }
+                }
+            }
+            WM_COMMAND => {
+                let id = (wparam as u16) as i32;
+                if !matches!(id, IDOK | IDC_DOWNLOAD | IDCANCEL) {
+                    return 0;
+                }
+                unsafe { EndDialog(hwnd, id as isize) };
+            }
+            WM_CLOSE => {
+                unsafe { EndDialog(hwnd, IDCANCEL as isize) };
+            }
+            _ => return 0,
+        }
+        1
+    }
+
+    let wide = |s: &str| crate::win32::wide_null(s.replace('\n', "\r\n").as_ref());
+    let prompt = wide(text)?;
+    let Some(select) = actions.first() else {
+        if unsafe {
+            MessageBoxW(
+                ptr::null_mut(),
+                prompt.as_ptr(),
+                w!("Hello Minecraft! Launcher"),
+                MB_ICONERROR,
+            )
+        } == 0
+        {
+            eprintln!("{text}");
+        }
+        return None;
+    };
+    let labels = Labels {
+        prompt,
+        select: wide(select)?,
+        download: actions.get(1).and_then(|s| wide(s)),
+    };
+    let result = unsafe {
+        DialogBoxParamW(
+            GetModuleHandleW(ptr::null()),
+            IDD_JAVA as _,
+            ptr::null_mut(),
+            Some(dialog_proc),
+            (&raw const labels) as isize,
+        )
+    };
+    match result as i32 {
+        IDOK => Some(0),
+        IDC_DOWNLOAD => Some(1),
+        -1 => {
+            eprintln!("{text}");
+            None
+        }
+        _ => None,
+    }
 }
 
 /// Ask the Windows shell to open a URL in its registered handler.

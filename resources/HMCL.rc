@@ -19,6 +19,22 @@ CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "HMCL.manifest"
 // remains consistent on all systems.
 IDI_HMCL                ICON                    "HMCL.ico"
 
+#if HMCL_WINXP
+// Dialog and control IDs used by the XP dialog procedure in src/ui.rs.
+#define IDD_JAVA     110
+#define IDC_PROMPT   111
+#define IDC_DOWNLOAD 112
+
+IDD_JAVA DIALOGEX 0, 0, 270, 118
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Hello Minecraft! Launcher"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    DEFPUSHBUTTON "", IDOK, 8, 57, 254, 20, BS_MULTILINE
+    PUSHBUTTON "", IDC_DOWNLOAD, 8, 81, 254, 29, BS_MULTILINE
+    EDITTEXT IDC_PROMPT, 8, 8, 254, 44, ES_MULTILINE | ES_READONLY | WS_VSCROLL
+END
+#endif
 
 /////////////////////////////////////////////////////////////////////////////
 //

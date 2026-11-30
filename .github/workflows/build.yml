@@ -197,3 +197,43 @@ jobs:
           done
           gh release create "$GITHUB_REF_NAME" release/* \
             --repo "$GITHUB_REPOSITORY" --title "HMCLauncher $version" --verify-tag --prerelease
+
+  mirror-release:
+    name: Publish CNB release
+    if: github.repository == 'HMCL-dev/HMCLauncher-rs'
+    needs: release
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download GitHub release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir release
+      - name: Install git-cnb
+        run: |
+          curl -fsSL --retry 3 -o git-cnb https://cnb.cool/looc/git-cnb/-/releases/download/1.2.3/git-cnb_linux_amd64
+          echo 'bc807c6b42cda51a149a1339f0ee09015e5065e6eb0888402205c22511e49b65  git-cnb' | sha256sum --check
+          chmod +x git-cnb
+      - name: Publish release and assets
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_SYNC_TOKEN }}
+        shell: bash
+        run: |
+          git push "https://cnb:${CNB_TOKEN}@cnb.cool/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          cnb_release() { ./git-cnb --repo "$GITHUB_REPOSITORY" release "$@"; }
+          touch uploaded-assets
+          if ! cnb_release create --tag "$GITHUB_REF_NAME" --name "HMCLauncher ${GITHUB_REF_NAME#v}" --prerelease; then
+            # A previous attempt may already have published some assets.
+            cnb_release get --tag "$GITHUB_REF_NAME" --json | jq -r '.assets[]?.name' > uploaded-assets
+          fi
+          assets=(release/*)
+          for asset in "${assets[@]}"; do
+            grep -Fxq -- "${asset##*/}" uploaded-assets && continue
+            cnb_release asset-upload --tag-name "$GITHUB_REF_NAME" --file-name "$asset"
+          done
+          # git-cnb 1.2.3 can exit successfully after a failed upload.
+          cnb_release get --tag "$GITHUB_REF_NAME" --json |
+            jq -e --args '($ARGS.positional - [.assets[]?.name]) == []' "${assets[@]##*/}"

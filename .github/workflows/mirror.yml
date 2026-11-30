@@ -1,0 +1,26 @@
+name: Mirror Repository
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-repository
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    name: Mirror to CNB
+    if: github.repository == 'HMCL-dev/HMCLauncher-rs'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Mirror branches and tags
+        env:
+          CNB_SYNC_TOKEN: ${{ secrets.CNB_SYNC_TOKEN }}
+        run: |
+          git clone --mirror "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" repo
+          git -C repo push --force --prune "https://cnb:${CNB_SYNC_TOKEN}@cnb.cool/HMCL-dev/HMCLauncher-rs.git" \
+            'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'

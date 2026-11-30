@@ -27,8 +27,11 @@ use std::env;
 use std::fs::File;
 use std::path::Path;
 
+use crate::config::Config;
 use crate::debug::log;
-use crate::java::{JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm};
+use crate::java::{
+    JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm, validate_user_java,
+};
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path, java_executable_name};
 
@@ -66,12 +69,12 @@ pub fn run() -> i32 {
             .unwrap_or(Path::new(".hmcl")),
     );
     let config_path = local_home.join("config").join("hmclauncher.json");
-    let _config = config::Config::load(&config_path).unwrap_or_else(|error| {
+    let config = Config::load(&config_path).unwrap_or_else(|error| {
         log!(
             "Using default configuration after failing to load {}: {error}",
             config_path.display()
         );
-        config::Config::default()
+        Config::default()
     });
     let jvm_options = env::var_os("HMCL_JAVA_OPTS");
     if let Some(raw) = &jvm_options {
@@ -105,7 +108,13 @@ pub fn run() -> i32 {
         return 1;
     }
 
-    let mut candidates = find_java_runtimes(workdir, &local_home, arch, executable_name);
+    let mut candidates = find_java_runtimes(
+        workdir,
+        &local_home,
+        arch,
+        executable_name,
+        &config.user_java,
+    );
     if candidates.is_empty() {
         log!("No Java runtime found.");
     } else {
@@ -123,16 +132,33 @@ pub fn run() -> i32 {
         log!("{message}");
     }
 
-    candidates.retain(|runtime| runtime.version.is_acceptable(metadata.minimum_java_version));
     // Keep discovery order when all preferences are equal.
     candidates
         .sort_by_cached_key(|runtime| Reverse(runtime.launch_priority(arch, Arch::is_supported)));
     for runtime in candidates {
-        if launch_jvm(&runtime.executable_path, &options) {
+        if runtime.is_compatible(metadata.minimum_java_version)
+            && launch_jvm(&runtime.executable_path, &options)
+        {
             return 0;
         }
     }
 
-    ui::offer_java_download(arch.download_link(), metadata.minimum_java_version);
+    let download_url = arch.download_link();
+    let mut retry = false;
+    while let Some(executable) = ui::select_java(download_url, metadata.minimum_java_version, retry)
+    {
+        retry = true;
+        if !validate_user_java(&executable, metadata.minimum_java_version) {
+            log!("Incompatible Java executable: {}", executable.display());
+            continue;
+        }
+        // A successful launch on Unix replaces this process.
+        if let Err(error) = Config::remember_java(&config_path, &executable) {
+            log!("Failed to save {}: {error}", config_path.display());
+        }
+        if launch_jvm(&executable, &options) {
+            return 0;
+        }
+    }
     1
 }

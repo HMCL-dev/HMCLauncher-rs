@@ -9,13 +9,14 @@ use crate::platform::is_executable_file;
 use crate::platform::is_regular_file as is_executable_file;
 use crate::platform::{Arch, env_path};
 
-/// Collect automatically discovered Java candidates in discovery order.
+/// Collect installed and user-selected Java candidates in discovery order.
 /// Include older runtimes and executables with unknown versions.
 pub(crate) fn find_java_runtimes(
     workdir: &Path,
     local_home: &Path,
     arch: Arch,
     java_executable_name: &str,
+    user_java: &[PathBuf],
 ) -> Vec<JavaRuntime> {
     let mut java_runtimes = Vec::new();
 
@@ -130,7 +131,41 @@ pub(crate) fn find_java_runtimes(
         }
     }
 
+    for path in user_java {
+        if let Some(executable) = resolve_user_java(path) {
+            add_java(&mut java_runtimes, executable, JavaSource::User);
+        }
+    }
     java_runtimes
+}
+
+/// Check a selected Java executable against the host architecture and required Java version.
+pub(crate) fn validate_user_java(path: &Path, minimum_version: u16) -> bool {
+    resolve_user_java(path).is_some_and(|executable| {
+        JavaRuntime::from_executable(executable, JavaSource::User).is_compatible(minimum_version)
+    })
+}
+
+/// Resolve the absolute path to a user-selected Java executable.
+fn resolve_user_java(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?;
+    if !path.is_absolute() {
+        return None;
+    }
+    cfg_select! {
+        windows => {
+            if !name.eq_ignore_ascii_case("java.exe") || !path.is_file() {
+                return None;
+            }
+            Some(path.to_owned())
+        }
+        unix => {
+            if name != "java" {
+                return None;
+            }
+            resolve_java_executable(path.to_owned())
+        }
+    }
 }
 
 /// Find the executable in a Java home, including macOS JDK and managed JRE bundles.
@@ -177,7 +212,7 @@ fn try_add_java_home(
 fn add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
     if !runtimes
         .iter()
-        .any(|item| item.executable_path.as_os_str() == executable.as_os_str())
+        .any(|item| item.executable_path == executable)
     {
         runtimes.push(JavaRuntime::from_executable(executable, source));
     }
@@ -339,7 +374,7 @@ mod tests {
         }
     }
 
-    /// A PATH symlink retains its source and resolves metadata from the real executable's home.
+    /// A PATH symlink keeps its original source when the same Java is added again.
     #[test]
     fn finds_executable_symlinks_once_and_skips_nonexecutable_files() {
         let root = env::temp_dir().join(format!("hmcl-java-discovery-{}", std::process::id()));
@@ -352,23 +387,43 @@ mod tests {
         fs::create_dir(&shim).unwrap();
         fs::create_dir(&blocked).unwrap();
         let java = bin.join("java");
-        fs::write(&java, b"#!/bin/sh\nexit 1\n").unwrap();
+        fs::write(&java, b"#!/bin/sh\n: > \"$0.started\"\nexit 1\n").unwrap();
         fs::set_permissions(&java, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::write(home.join("release"), "JAVA_VERSION=\"21.0.7\"\n").unwrap();
+        let arch = match Arch::target() {
+            Arch::X86_64 => "x86_64",
+            arch => arch.display_name(),
+        };
+        fs::write(
+            home.join("release"),
+            format!("JAVA_VERSION=\"21.0.7\"\nOS_ARCH=\"{arch}\"\n"),
+        )
+        .unwrap();
         symlink(&java, shim.join("java")).unwrap();
         fs::write(blocked.join("java"), b"").unwrap();
         fs::set_permissions(blocked.join("java"), fs::Permissions::from_mode(0o600)).unwrap();
 
+        assert!(validate_user_java(&shim.join("java"), 21));
+        assert!(!validate_user_java(&java, 22));
+        assert!(!validate_user_java(&blocked.join("java"), 21));
+        assert!(!validate_user_java(&home, 21));
         let mut found = Vec::new();
         let path = env::join_paths([blocked, shim]).unwrap();
         search_java_in_path(&mut found, &path, "java");
         try_add_java_home(&mut found, &home, "java", JavaSource::JavaHome);
         let expected_path = java.canonicalize().unwrap();
-        fs::remove_dir_all(root).unwrap();
 
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].source, JavaSource::Path);
         assert_eq!(found[0].executable_path, expected_path);
         assert_eq!(found[0].version.to_string(), "21.0.7.0");
+        assert!(found[0].is_compatible(21));
+        found[0].arch = None;
+        assert!(!found[0].is_compatible(21));
+        add_java(&mut found, expected_path, JavaSource::User);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].source, JavaSource::Path);
+        assert!(!found[0].is_compatible(21));
+        assert!(!bin.join("java.started").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

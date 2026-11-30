@@ -8,7 +8,7 @@ mod discovery;
 mod options;
 mod version;
 
-pub(crate) use discovery::{find_java_in_home, find_java_runtimes};
+pub(crate) use discovery::{find_java_in_home, find_java_runtimes, validate_user_java};
 pub(crate) use options::JavaOptions;
 pub(crate) use version::JavaVersion;
 
@@ -64,6 +64,8 @@ pub(crate) enum JavaSource {
     Bundled,
     /// Installation selected by `JAVA_HOME`.
     JavaHome,
+    /// Executable selected by the user.
+    User,
     /// Runtime found in an HMCL-managed local or user directory.
     Managed,
     /// Executable found on `PATH`.
@@ -85,6 +87,11 @@ pub struct JavaRuntime {
 }
 
 impl JavaRuntime {
+    /// Require the minimum Java version and a known, supported architecture.
+    pub(crate) fn is_compatible(&self, minimum_version: u16) -> bool {
+        self.version.is_acceptable(minimum_version) && self.arch.is_some_and(Arch::is_supported)
+    }
+
     /// Rank automatic launch candidates by source, architecture, and then version.
     pub(crate) fn launch_priority(
         &self,
@@ -94,7 +101,7 @@ impl JavaRuntime {
         let source = match self.source {
             JavaSource::Bundled => 2,
             JavaSource::JavaHome => 1,
-            JavaSource::Managed | JavaSource::Path | JavaSource::System => 0,
+            JavaSource::User | JavaSource::Managed | JavaSource::Path | JavaSource::System => 0,
         };
         let architecture = match self.arch {
             Some(arch) if arch == native_arch => 2,

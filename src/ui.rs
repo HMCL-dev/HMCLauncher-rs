@@ -1,8 +1,10 @@
+use std::path::PathBuf;
+
 /// Report a startup error in a dialog or on stderr.
 pub(crate) fn show_error(text: &str) {
     cfg_select! {
         windows => {
-            task_dialog(text, None);
+            task_dialog(text, &[]);
         }
         target_os = "macos" => {
             use std::process::{Command, Stdio};
@@ -22,58 +24,164 @@ pub(crate) fn show_error(text: &str) {
             }
         }
         unix => {
-            use std::env;
-            use std::process::{Command, Stdio};
-
-            let has_display = ["DISPLAY", "WAYLAND_DISPLAY"]
-                .iter()
-                .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
-            if has_display {
-                let mut zenity = Command::new("zenity");
-                zenity.args(["--title", "HMCL", "--error", "--no-markup", "--text", text]);
-                let mut kdialog = Command::new("kdialog");
-                kdialog.args(["--title", "HMCL", "--error", text]);
-
-                let kde = env::var("XDG_CURRENT_DESKTOP")
-                    .is_ok_and(|desktops| desktops.split(':').any(|d| d.eq_ignore_ascii_case("KDE")));
-                let dialogs = if kde { [kdialog, zenity] } else { [zenity, kdialog] };
-                // Only try the next tool if the first could not start.
-                let status = dialogs.into_iter()
-                    .find_map(|mut dialog| dialog.stderr(Stdio::null()).status().ok());
-                if status.is_some_and(|status| status.success()) {
-                    return;
-                }
+            let output = desktop_dialog(
+                "HMCL",
+                &["--error", "--no-markup", "--text", text],
+                &["--error", text],
+            );
+            if !output.is_some_and(|output| output.status.success()) {
+                eprintln!("{text}");
             }
-            eprintln!("{text}");
         }
     }
 }
 
-/// Offer the Java download page on Windows or display manual installation instructions.
-pub(crate) fn offer_java_download(url: Option<&str>, minimum_java_version: u16) {
+/// Prompt for a Java executable, with installation guidance if the user needs Java.
+pub(crate) fn select_java(
+    url: Option<&str>,
+    minimum_java_version: u16,
+    retry: bool,
+) -> Option<PathBuf> {
     let messages = crate::messages::current();
-    let Some(url) = url else {
-        show_error(&(messages.install_java_manually)(minimum_java_version));
-        return;
-    };
+    let mut prompt = (messages.select_java_prompt)(minimum_java_version);
+    if retry {
+        prompt = format!("{}\n{prompt}", messages.invalid_selected_java);
+    }
     cfg_select! {
         windows => {
-            let prompt = (messages.download_java_prompt)(minimum_java_version);
-            if task_dialog(&prompt, Some(messages.open_java_download_page)) {
-                open_url(url);
+            let actions = [messages.select_java, messages.open_java_download_page];
+            match task_dialog(&prompt, if url.is_some() { &actions } else { &actions[..1] }) {
+                Some(0) => choose_java_exe(messages.select_java),
+                Some(1) => {
+                    open_url(url?);
+                    None
+                }
+                _ => None,
             }
         }
-        unix => show_error(&format!(
-            "{}\n{url}",
-            (messages.install_java_manually)(minimum_java_version)
-        )),
+        unix => {
+            use std::ffi::OsStr;
+            use std::os::unix::ffi::OsStrExt;
+
+            if let Some(url) = url {
+                prompt.push('\n');
+                prompt.push_str(url);
+            }
+            let title = messages.select_java;
+            cfg_select! {
+                target_os = "macos" => {
+                    let output = std::process::Command::new("/usr/bin/osascript")
+                        .args([
+                            "-e", "on run argv",
+                            "-e", r#"display dialog (item 1 of argv) with title "HMCL""#,
+                            "-e", "return POSIX path of (choose file with prompt (item 2 of argv) with showing package contents)",
+                            "-e", "end run",
+                            &prompt, title,
+                        ])
+                        .output()
+                        .ok();
+                }
+                _ => {
+                    let answer = desktop_dialog(
+                        "HMCL",
+                        &["--question", "--no-markup", "--text", &prompt, "--ok-label", title],
+                        &["--yesno", &prompt, "--yes-label", title],
+                    );
+                    let output = match answer {
+                        Some(answer) if answer.status.success() => desktop_dialog(
+                            title,
+                            &["--file-selection", "--file-filter=Java | java"],
+                            &["--getopenfilename", ".", "Java (java)"],
+                        ),
+                        answer => answer,
+                    };
+                }
+            }
+            let Some(output) = output else {
+                eprintln!("{prompt}");
+                return None;
+            };
+            if !output.status.success() {
+                // A desktop tool may have started even when it cannot connect to a display.
+                if !output.stderr.is_empty() {
+                    eprintln!("{prompt}");
+                }
+                return None;
+            }
+            let path = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+            (!path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(path)))
+        }
     }
+}
+
+/// Run the desktop's preferred dialog tool, trying the other tool only if it cannot start.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn desktop_dialog(title: &str, zenity: &[&str], kdialog: &[&str]) -> Option<std::process::Output> {
+    use std::env;
+    use std::process::Command;
+
+    if !["DISPLAY", "WAYLAND_DISPLAY"]
+        .iter()
+        .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        return None;
+    }
+    let kde = env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| {
+        desktops
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("KDE"))
+    });
+    let mut dialogs = [("zenity", zenity), ("kdialog", kdialog)];
+    if kde {
+        dialogs.reverse();
+    }
+    dialogs.into_iter().find_map(|(tool, args)| {
+        Command::new(tool)
+            .args(["--title", title])
+            .args(args)
+            .output()
+            .ok()
+    })
+}
+
+/// Select an existing java.exe using the Windows common file dialog.
+#[cfg(windows)]
+fn choose_java_exe(title: &str) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
+        OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    use windows_sys::core::w;
+
+    let title = crate::win32::wide_null(title.as_ref())?;
+    let mut path = vec![0u16; 32768];
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        lpstrTitle: title.as_ptr(),
+        lpstrFilter: w!("Java (java.exe)\0java.exe\0"),
+        nFilterIndex: 1,
+        lpstrFile: path.as_mut_ptr(),
+        nMaxFile: path.len() as u32,
+        Flags: OFN_EXPLORER
+            | OFN_FILEMUSTEXIST
+            | OFN_PATHMUSTEXIST
+            | OFN_NOCHANGEDIR
+            | OFN_HIDEREADONLY,
+        ..Default::default()
+    };
+    if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
+        return None;
+    }
+    let end = path.iter().position(|unit| *unit == 0)?;
+    Some(OsString::from_wide(&path[..end]).into())
 }
 
 /// Show the first line as the main instruction and the remaining text as the body.
-/// Return true only if the user selects the optional action.
+/// Return the index of the selected action, or None if the dialog closes.
 #[cfg(windows)]
-fn task_dialog(text: &str, action: Option<&str>) -> bool {
+fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     use std::ptr;
     use windows_sys::Win32::Foundation::S_OK;
     use windows_sys::Win32::UI::Controls::{
@@ -86,11 +194,20 @@ fn task_dialog(text: &str, action: Option<&str>) -> bool {
 
     let to_wide = |s: &str| crate::win32::wide_null(s.as_ref());
     let mut lines = text.splitn(2, '\n');
-    let Some(heading) = lines.next().and_then(to_wide) else {
-        return false;
-    };
+    let heading = lines.next().and_then(to_wide)?;
     let body = lines.next().and_then(to_wide);
-    let label = action.and_then(to_wide);
+    let labels = actions
+        .iter()
+        .map(|s| to_wide(s))
+        .collect::<Option<Vec<_>>>()?;
+    let buttons: Vec<_> = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| TASKDIALOG_BUTTON {
+            nButtonID: ACTION_ID + index as i32,
+            pszButtonText: label.as_ptr(),
+        })
+        .collect();
     let mut config = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION,
@@ -103,28 +220,25 @@ fn task_dialog(text: &str, action: Option<&str>) -> bool {
         },
         ..Default::default()
     };
-    let button;
-    if let Some(label) = &label {
-        button = TASKDIALOG_BUTTON {
-            nButtonID: ACTION_ID,
-            pszButtonText: label.as_ptr(),
-        };
-        config.pButtons = &button;
-        config.cButtons = 1;
+    if !buttons.is_empty() {
+        config.pButtons = buttons.as_ptr();
+        config.cButtons = buttons.len() as u32;
         config.nDefaultButton = ACTION_ID;
         config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
         config.Anonymous1.pszMainIcon = TD_WARNING_ICON;
     }
 
     let mut selected = 0;
-    // The strings and custom button remain valid until the modal call returns.
+    // The strings and buttons remain valid until the modal call returns.
     let result =
         unsafe { TaskDialogIndirect(&config, &mut selected, ptr::null_mut(), ptr::null_mut()) };
     if result != S_OK {
         eprintln!("{text}");
-        return false;
+        return None;
     }
-    selected == ACTION_ID
+    buttons
+        .iter()
+        .position(|button| button.nButtonID == selected)
 }
 
 /// Ask the Windows shell to open a URL in its registered handler.

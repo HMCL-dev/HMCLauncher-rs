@@ -10,11 +10,12 @@ pub(crate) struct Messages {
     pub(crate) invalid_java_home: &'static str,
     /// Shown when the JVM options cannot be split into arguments.
     pub(crate) invalid_jvm_options: &'static str,
-    /// Installation instructions for platforms without a Java download link.
-    pub(crate) install_java_manually: fn(u16) -> String,
-    /// Confirmation shown before opening the platform's Java download page.
-    #[cfg(windows)]
-    pub(crate) download_java_prompt: fn(u16) -> String,
+    /// Shown when none of the discovered Java runtimes could start HMCL.
+    pub(crate) select_java_prompt: fn(u16) -> String,
+    /// Shown when the selected executable is unsuitable or could not start HMCL.
+    pub(crate) invalid_selected_java: &'static str,
+    /// Label for choosing a Java executable.
+    pub(crate) select_java: &'static str,
     /// Button that opens the Java download page in the user's browser.
     #[cfg(windows)]
     pub(crate) open_java_download_page: &'static str,
@@ -25,13 +26,13 @@ pub(crate) const EN: Messages = Messages {
     self_path_error: "Failed to get the exe path.",
     metadata_error: "HMCL could not start.\nThis file may be incomplete or damaged. Please download a fresh copy of HMCL.",
     invalid_java_home: "The Java path specified by HMCL_JAVA_HOME is invalid.\nPlease update it to a valid Java installation path or remove this environment variable.",
-    install_java_manually: |major| {
-        format!("Please install Java {major} or later and restart HMCL.")
+    select_java_prompt: |major| {
+        format!(
+            "HMCL requires Java {major} or later.\nSelect an installed Java executable, or install Java and restart HMCL."
+        )
     },
-    #[cfg(windows)]
-    download_java_prompt: |major| {
-        format!("HMCL requires Java {major} or later to run.\nRestart HMCL after installing Java.")
-    },
+    invalid_selected_java: "The selected Java executable could not start HMCL.",
+    select_java: "Select Java executable",
     #[cfg(windows)]
     open_java_download_page: "Open Java download page",
 };
@@ -41,11 +42,13 @@ pub(crate) const ZH_HANS: Messages = Messages {
     self_path_error: "获取程序路径失败。",
     metadata_error: "HMCL 无法启动。\n文件可能不完整或已损坏，请重新下载 HMCL 后再试。",
     invalid_java_home: "HMCL_JAVA_HOME 所指向的 Java 路径无效。\n请更新或删除该变量。",
-    install_java_manually: |major| format!("请安装 Java {major} 或更高版本，然后重新启动 HMCL。"),
-    #[cfg(windows)]
-    download_java_prompt: |major| {
-        format!("HMCL 需要 Java {major} 或更高版本才能运行。\n安装 Java 后，请重新启动 HMCL。")
+    select_java_prompt: |major| {
+        format!(
+            "HMCL 需要 Java {major} 或更高版本。\n请选择已安装的 Java 可执行文件，或安装 Java 后重新启动 HMCL。"
+        )
     },
+    invalid_selected_java: "所选的 Java 可执行文件无法启动 HMCL。",
+    select_java: "选择 Java 可执行文件",
     #[cfg(windows)]
     open_java_download_page: "打开 Java 下载页",
 };
@@ -55,11 +58,13 @@ pub(crate) const ZH_HANT: Messages = Messages {
     self_path_error: "無法取得啟動器的路徑。",
     metadata_error: "HMCL 無法啟動。\n檔案可能不完整或已損毀，請重新下載 HMCL 後再試。",
     invalid_java_home: "HMCL_JAVA_HOME 指定的 Java 路徑無效。\n請將此環境變數設為有效的 Java 安裝路徑，或移除此變數。",
-    install_java_manually: |major| format!("請安裝 Java {major} 或更新版本，然後重新啟動 HMCL。"),
-    #[cfg(windows)]
-    download_java_prompt: |major| {
-        format!("HMCL 需要 Java {major} 或更新版本才能執行。\n安裝完成後，請重新啟動 HMCL。")
+    select_java_prompt: |major| {
+        format!(
+            "HMCL 需要 Java {major} 或更新版本。\n請選擇已安裝的 Java 執行檔，或在安裝 Java 後重新啟動 HMCL。"
+        )
     },
+    invalid_selected_java: "所選的 Java 執行檔無法啟動 HMCL。",
+    select_java: "選擇 Java 執行檔",
     #[cfg(windows)]
     open_java_download_page: "開啟 Java 下載頁面",
 };
@@ -74,13 +79,15 @@ fn select_messages(locales: &[Locale]) -> &'static Messages {
     for locale in locales {
         match locale.language() {
             "en" => return &EN,
-            "zh" | "cmn" => return match (locale.script(), locale.region()) {
-                (Some("Hans"), _) => &ZH_HANS,
-                (Some("Hant"), _) => &ZH_HANT,
-                (None, Some("TW" | "HK" | "MO")) => &ZH_HANT,
-                _ => &ZH_HANS,
-            },
-            _ => continue
+            "zh" | "cmn" => {
+                return match (locale.script(), locale.region()) {
+                    (Some("Hans"), _) => &ZH_HANS,
+                    (Some("Hant"), _) => &ZH_HANT,
+                    (None, Some("TW" | "HK" | "MO")) => &ZH_HANT,
+                    _ => &ZH_HANS,
+                };
+            }
+            _ => continue,
         }
     }
     &EN

@@ -122,12 +122,17 @@ pub fn run() -> i32 {
         for runtime in &candidates {
             let _ = write!(
                 message,
-                "\n - Java {} [{}] ({:?}): {}",
+                "\n - Java {} [{}] (",
                 runtime.version,
-                runtime.arch.map_or("unknown", Arch::display_name),
-                runtime.source,
-                runtime.executable_path.display()
+                runtime.arch.map_or("unknown", Arch::display_name)
             );
+            for (index, source) in runtime.sources.iter().enumerate() {
+                if index > 0 {
+                    message.push_str(", ");
+                }
+                let _ = write!(message, "{source:?}");
+            }
+            let _ = write!(message, "): {}", runtime.executable_path.display());
         }
         log!("{message}");
     }

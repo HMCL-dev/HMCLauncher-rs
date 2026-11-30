@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -57,8 +58,8 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
     false
 }
 
-/// Where a Java executable was first accepted during discovery.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A source that supplied a Java executable during discovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum JavaSource {
     /// Architecture-specific JRE shipped beside the launcher.
     Bundled,
@@ -76,8 +77,8 @@ pub(crate) enum JavaSource {
 
 /// A discovered Java executable and its metadata.
 pub struct JavaRuntime {
-    /// Source that supplied this executable path.
-    pub(crate) source: JavaSource,
+    /// All discovery sources that supplied this executable path.
+    pub(crate) sources: BTreeSet<JavaSource>,
     /// Runtime version, with all components zero when unavailable.
     pub version: JavaVersion,
     /// Architecture reported by the runtime metadata, if recognized.
@@ -98,10 +99,12 @@ impl JavaRuntime {
         native_arch: Arch,
         is_arch_supported: impl Fn(Arch) -> bool,
     ) -> (u8, u8, JavaVersion) {
-        let source = match self.source {
-            JavaSource::Bundled => 2,
-            JavaSource::JavaHome => 1,
-            JavaSource::User | JavaSource::Managed | JavaSource::Path | JavaSource::System => 0,
+        let source = if self.sources.contains(&JavaSource::Bundled) {
+            2
+        } else if self.sources.contains(&JavaSource::JavaHome) {
+            1
+        } else {
+            0
         };
         let architecture = match self.arch {
             Some(arch) if arch == native_arch => 2,
@@ -115,7 +118,7 @@ impl JavaRuntime {
     fn from_executable(executable_path: PathBuf, source: JavaSource) -> Self {
         let mut runtime = Self {
             executable_path,
-            source,
+            sources: BTreeSet::from([source]),
             version: JavaVersion::default(),
             arch: None,
         };
@@ -184,15 +187,15 @@ mod tests {
         use JavaSource::{Bundled, JavaHome, Path};
 
         let candidates = [
-            (Bundled, None, 17),
-            (JavaHome, Some(X86), 17),
-            (Path, Some(ARM64), 17),
-            (Path, Some(X86_64), 17),
-            (Path, Some(RISCV64), 25),
-            (Path, None, 21),
+            ([Path, JavaHome, Bundled].into(), None, 17),
+            ([Path, JavaHome].into(), Some(X86), 17),
+            ([Path].into(), Some(ARM64), 17),
+            ([Path].into(), Some(X86_64), 17),
+            ([Path].into(), Some(RISCV64), 25),
+            ([Path].into(), None, 21),
         ]
-        .map(|(source, arch, major)| JavaRuntime {
-            source,
+        .map(|(sources, arch, major)| JavaRuntime {
+            sources,
             arch,
             version: JavaVersion::from([major, 0, 0, 0]),
             executable_path: PathBuf::new(),

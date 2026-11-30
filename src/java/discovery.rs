@@ -27,7 +27,6 @@ pub(crate) fn find_java_runtimes(
         JavaSource::Bundled,
     );
 
-    // Duplicate paths keep their first source, so check JAVA_HOME before other locations.
     if let Some(java_home) = env_path("JAVA_HOME") {
         try_add_java_home(
             &mut java_runtimes,
@@ -208,12 +207,14 @@ fn try_add_java_home(
     }
 }
 
-/// Read runtime metadata only for the first occurrence of a resolved executable.
+/// Record every source for a resolved executable and read its metadata only once.
 fn add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
-    if !runtimes
-        .iter()
-        .any(|item| item.executable_path == executable)
+    if let Some(runtime) = runtimes
+        .iter_mut()
+        .find(|item| item.executable_path == executable)
     {
+        runtime.sources.insert(source);
+    } else {
         runtimes.push(JavaRuntime::from_executable(executable, source));
     }
 }
@@ -374,7 +375,7 @@ mod tests {
         }
     }
 
-    /// A PATH symlink keeps its original source when the same Java is added again.
+    /// A PATH symlink and its target contribute sources to the same runtime.
     #[test]
     fn finds_executable_symlinks_once_and_skips_nonexecutable_files() {
         let root = env::temp_dir().join(format!("hmcl-java-discovery-{}", std::process::id()));
@@ -413,7 +414,10 @@ mod tests {
         let expected_path = java.canonicalize().unwrap();
 
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].source, JavaSource::Path);
+        assert_eq!(
+            found[0].sources,
+            [JavaSource::Path, JavaSource::JavaHome].into()
+        );
         assert_eq!(found[0].executable_path, expected_path);
         assert_eq!(found[0].version.to_string(), "21.0.7.0");
         assert!(found[0].is_compatible(21));
@@ -421,7 +425,10 @@ mod tests {
         assert!(!found[0].is_compatible(21));
         add_java(&mut found, expected_path, JavaSource::User);
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].source, JavaSource::Path);
+        assert_eq!(
+            found[0].sources,
+            [JavaSource::Path, JavaSource::JavaHome, JavaSource::User].into()
+        );
         assert!(!found[0].is_compatible(21));
         assert!(!bin.join("java.started").exists());
         fs::remove_dir_all(root).unwrap();

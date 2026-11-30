@@ -4,6 +4,7 @@
 #[cfg(not(any(windows, unix)))]
 compile_error!("Unsupported launcher target OS");
 
+mod config;
 mod debug;
 #[cfg(windows)]
 pub mod download;
@@ -59,6 +60,19 @@ pub fn run() -> i32 {
     log!("System Architecture: {}", arch.display_name());
     log!("Working directory: {}", workdir.display());
     log!("EXE File: {}", self_path.display());
+    let local_home = workdir.join(
+        env_path("HMCL_LOCAL_HOME")
+            .as_deref()
+            .unwrap_or(Path::new(".hmcl")),
+    );
+    let config_path = local_home.join("config").join("hmclauncher.json");
+    let _config = config::Config::load(&config_path).unwrap_or_else(|error| {
+        log!(
+            "Using default configuration after failing to load {}: {error}",
+            config_path.display()
+        );
+        config::Config::default()
+    });
     let jvm_options = env::var_os("HMCL_JAVA_OPTS");
     if let Some(raw) = &jvm_options {
         log!("JVM Options: {}", raw.display());
@@ -91,7 +105,7 @@ pub fn run() -> i32 {
         return 1;
     }
 
-    let mut candidates = find_java_runtimes(workdir, arch, executable_name);
+    let mut candidates = find_java_runtimes(workdir, &local_home, arch, executable_name);
     if candidates.is_empty() {
         log!("No Java runtime found.");
     } else {

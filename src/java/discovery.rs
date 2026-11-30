@@ -13,6 +13,7 @@ use crate::platform::{Arch, env_path};
 /// Include older runtimes and executables with unknown versions.
 pub(crate) fn find_java_runtimes(
     workdir: &Path,
+    local_home: &Path,
     arch: Arch,
     java_executable_name: &str,
 ) -> Vec<JavaRuntime> {
@@ -39,14 +40,6 @@ pub(crate) fn find_java_runtimes(
         .hmcl_java_dir()
         .map(|name| Path::new("java").join(name));
     if let Some(dir) = &managed_java_dir {
-        #[cfg(windows)]
-        let local_home = workdir.join(".hmcl");
-        #[cfg(unix)]
-        let local_home = workdir.join(
-            env_path("HMCL_LOCAL_HOME")
-                .as_deref()
-                .unwrap_or(Path::new(".hmcl")),
-        );
         search_java_in_dir(
             &mut java_runtimes,
             &local_home.join(dir),

@@ -42,7 +42,7 @@ pub(crate) const EN: Messages = Messages {
     invalid_selected_java: "The selected file is not a compatible Java executable.",
     select_java: "Select Java executable",
     #[cfg(windows)]
-    open_java_download_page: "Open Java download page",
+    open_java_download_page: "Download Java",
 };
 
 pub(crate) const ZH_HANS: Messages = Messages {
@@ -60,7 +60,7 @@ pub(crate) const ZH_HANS: Messages = Messages {
     invalid_selected_java: "所选文件不是兼容的 Java 可执行文件。",
     select_java: "选择 Java 可执行文件",
     #[cfg(windows)]
-    open_java_download_page: "打开 Java 下载页",
+    open_java_download_page: "下载 Java",
 };
 
 pub(crate) const ZH_HANT: Messages = Messages {
@@ -78,7 +78,7 @@ pub(crate) const ZH_HANT: Messages = Messages {
     invalid_selected_java: "所選檔案不是相容的 Java 執行檔。",
     select_java: "選擇 Java 執行檔",
     #[cfg(windows)]
-    open_java_download_page: "開啟 Java 下載頁面",
+    open_java_download_page: "下載 Java",
 };
 
 /// Return the translation for the user's preferred UI languages, defaulting to English.

@@ -1,4 +1,4 @@
-//! Windows string conversion and registry access.
+//! Windows string conversion, standard handles, and registry access.
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::ptr;
@@ -7,6 +7,23 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
     RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
 };
+
+/// Return whether a standard stream refers to a character device, file, or pipe.
+pub(crate) fn has_standard_stream(id: windows_sys::Win32::System::Console::STD_HANDLE) -> bool {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType,
+    };
+    use windows_sys::Win32::System::Console::GetStdHandle;
+
+    let handle = unsafe { GetStdHandle(id) };
+    !handle.is_null()
+        && handle != INVALID_HANDLE_VALUE
+        && matches!(
+            unsafe { GetFileType(handle) },
+            FILE_TYPE_CHAR | FILE_TYPE_DISK | FILE_TYPE_PIPE
+        )
+}
 
 /// Preserve Windows code units and append a terminator, rejecting embedded NULs.
 pub(crate) fn wide_null(value: &OsStr) -> Option<Vec<u16>> {

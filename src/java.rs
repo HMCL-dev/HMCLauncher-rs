@@ -29,7 +29,10 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        use windows_sys::Win32::System::Console::GetConsoleCP;
+        use std::process::Stdio;
+        use windows_sys::Win32::System::Console::{
+            GetConsoleCP, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        };
         use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, NORMAL_PRIORITY_CLASS};
 
         let mut flags = NORMAL_PRIORITY_CLASS;
@@ -37,6 +40,19 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result
             flags |= CREATE_NO_WINDOW;
         }
         command.creation_flags(flags);
+
+        // A GUI launcher can have missing or stale standard handles when started from Explorer.
+        let stdio = |id| {
+            if crate::win32::has_standard_stream(id) {
+                Stdio::inherit()
+            } else {
+                Stdio::null()
+            }
+        };
+        command
+            .stdin(stdio(STD_INPUT_HANDLE))
+            .stdout(stdio(STD_OUTPUT_HANDLE))
+            .stderr(stdio(STD_ERROR_HANDLE));
     }
 
     command

@@ -8,22 +8,11 @@ pub(crate) fn init_stdout() {
     #[cfg(windows)]
     {
         use std::io::IsTerminal;
-        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType,
-        };
         use windows_sys::Win32::System::Console::{
-            ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+            ATTACH_PARENT_PROCESS, AttachConsole, STD_OUTPUT_HANDLE,
         };
 
-        let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
-        if !handle.is_null()
-            && handle != INVALID_HANDLE_VALUE
-            && matches!(
-                unsafe { GetFileType(handle) },
-                FILE_TYPE_CHAR | FILE_TYPE_DISK | FILE_TYPE_PIPE
-            )
-        {
+        if crate::win32::has_standard_stream(STD_OUTPUT_HANDLE) {
             return;
         }
         if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 && io::stdout().is_terminal() {

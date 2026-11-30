@@ -198,15 +198,42 @@ fn choose_java_exe(title: &str) -> Option<PathBuf> {
 #[cfg(windows)]
 fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     use std::ptr;
-    use windows_sys::Win32::Foundation::S_OK;
+    use windows_sys::Win32::Foundation::{HWND, S_OK};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Controls::{
-        TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_ERROR_ICON, TD_WARNING_ICON,
-        TDCBF_CANCEL_BUTTON, TDCBF_CLOSE_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
-        TDF_USE_COMMAND_LINKS, TaskDialogIndirect,
+        LIM_LARGE, LIM_SMALL, LoadIconMetric, TASKDIALOG_BUTTON, TASKDIALOGCONFIG,
+        TASKDIALOGCONFIG_0, TD_ERROR_ICON, TD_WARNING_ICON, TDCBF_CANCEL_BUTTON,
+        TDCBF_CLOSE_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_USE_COMMAND_LINKS, TDN_CREATED,
+        TaskDialogIndirect,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, HICON, ICON_BIG, ICON_SMALL, SendMessageW, WM_SETICON,
     };
     use windows_sys::core::w;
 
     const ACTION_ID: i32 = 100;
+    // Icon resource ID in resources/HMCL.rc.
+    const IDI_HMCL: u16 = 107;
+
+    /// Set the caption and taskbar icons when the dialog window is created.
+    unsafe extern "system" fn set_window_icons(
+        hwnd: HWND,
+        message: u32,
+        _: usize,
+        _: isize,
+        data: isize,
+    ) -> i32 {
+        if message == TDN_CREATED as u32 {
+            // The caller keeps both handles and the array alive throughout TaskDialogIndirect.
+            let icons = unsafe { &*(data as *const [HICON; 2]) };
+            for (kind, &icon) in [ICON_SMALL, ICON_BIG].into_iter().zip(icons) {
+                if !icon.is_null() {
+                    unsafe { SendMessageW(hwnd, WM_SETICON, kind as usize, icon as isize) };
+                }
+            }
+        }
+        S_OK
+    }
 
     let to_wide = |s: &str| crate::win32::wide_null(s.as_ref());
     let mut lines = text.splitn(2, '\n');
@@ -245,10 +272,27 @@ fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
         config.Anonymous1.pszMainIcon = TD_WARNING_ICON;
     }
 
+    let mut icons = [ptr::null_mut(); 2];
+    let module = unsafe { GetModuleHandleW(ptr::null()) };
+    if !module.is_null() {
+        for (metric, slot) in [LIM_SMALL, LIM_LARGE].into_iter().zip(&mut icons) {
+            let mut icon = ptr::null_mut();
+            if unsafe { LoadIconMetric(module, IDI_HMCL as _, metric, &mut icon) } == S_OK {
+                *slot = icon;
+            }
+        }
+        config.pfCallback = Some(set_window_icons);
+        config.lpCallbackData = (&raw const icons) as isize;
+    }
     let mut selected = 0;
     // The strings and buttons remain valid until the modal call returns.
     let result =
         unsafe { TaskDialogIndirect(&config, &mut selected, ptr::null_mut(), ptr::null_mut()) };
+    for icon in icons {
+        if !icon.is_null() {
+            unsafe { DestroyIcon(icon) };
+        }
+    }
     if result != S_OK {
         eprintln!("{text}");
         return None;

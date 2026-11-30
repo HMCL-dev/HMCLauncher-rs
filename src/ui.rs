@@ -23,9 +23,12 @@ pub(crate) fn show_error(text: &str) {
 
             let status = Command::new("/usr/bin/osascript")
                 .args([
-                    "-e", "on run argv",
-                    "-e", r#"display alert "HMCL" message (item 1 of argv) as critical"#,
-                    "-e", "end run",
+                    "-e",
+                    "on run argv",
+                    "-e",
+                    r#"display alert "HMCL" message (item 1 of argv) as critical"#,
+                    "-e",
+                    "end run",
                 ])
                 .arg(text)
                 .stdout(Stdio::null())
@@ -62,7 +65,14 @@ pub(crate) fn select_java(
     cfg_select! {
         windows => {
             let actions = [messages.select_java, messages.open_java_download_page];
-            match task_dialog(&prompt, if url.is_some() { &actions } else { &actions[..1] }) {
+            match task_dialog(
+                &prompt,
+                if url.is_some() {
+                    &actions
+                } else {
+                    &actions[..1]
+                },
+            ) {
                 Some(0) => choose_java_exe(messages.select_java_executable),
                 Some(1) => {
                     open_url(url?);
@@ -99,7 +109,14 @@ pub(crate) fn select_java(
                 _ => {
                     let answer = desktop_dialog(
                         "HMCL",
-                        &["--question", "--no-markup", "--text", &prompt, "--ok-label", title],
+                        &[
+                            "--question",
+                            "--no-markup",
+                            "--text",
+                            &prompt,
+                            "--ok-label",
+                            title,
+                        ],
                         &["--yesno", &prompt, "--yes-label", title],
                     );
                     let output = match answer {
@@ -193,10 +210,50 @@ fn choose_java_exe(title: &str) -> Option<PathBuf> {
     Some(OsString::from_wide(&path[..end]).into())
 }
 
-/// Show the first line as the main instruction and the remaining text as the body.
-/// Return the index of the selected action, or None if the dialog closes.
-#[cfg(all(windows, not(hmcl_winxp)))]
+/// Return the selected action index, or None if the dialog closes.
+#[cfg(windows)]
 fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
+    #[cfg(hmcl_winxp)]
+    if !has_modern_task_dialog() {
+        return classic_dialog(text, actions);
+    }
+
+    match modern_task_dialog(text, actions) {
+        Ok(selection) => selection,
+        #[cfg(hmcl_winxp)]
+        Err(()) => classic_dialog(text, actions),
+        #[cfg(not(hmcl_winxp))]
+        Err(()) => {
+            eprintln!("{text}");
+            None
+        }
+    }
+}
+
+/// Check the delay-loaded Common Controls exports before entering the modern dialog path.
+#[cfg(hmcl_winxp)]
+fn has_modern_task_dialog() -> bool {
+    use windows_sys::Win32::Foundation::FreeLibrary;
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows_sys::core::w;
+
+    // Use the same DLL name and manifest activation context as the delay-load helper.
+    let module = unsafe { LoadLibraryW(w!("comctl32.dll")) };
+    if module.is_null() {
+        return false;
+    }
+    unsafe {
+        let available = GetProcAddress(module, c"TaskDialogIndirect".as_ptr().cast()).is_some()
+            && GetProcAddress(module, c"LoadIconMetric".as_ptr().cast()).is_some();
+        FreeLibrary(module);
+        available
+    }
+}
+
+/// Show the first line as the main instruction and the rest as the body.
+/// A dismissed dialog returns Ok(None); Err indicates the dialog could not be displayed.
+#[cfg(windows)]
+fn modern_task_dialog(text: &str, actions: &[&str]) -> Result<Option<usize>, ()> {
     use std::ptr;
     use windows_sys::Win32::Foundation::{HWND, S_OK};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -237,12 +294,13 @@ fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
 
     let to_wide = |s: &str| crate::win32::wide_null(s.as_ref());
     let mut lines = text.splitn(2, '\n');
-    let heading = lines.next().and_then(to_wide)?;
+    let heading = lines.next().and_then(to_wide).ok_or(())?;
     let body = lines.next().and_then(to_wide);
     let labels = actions
         .iter()
         .map(|s| to_wide(s))
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Option<Vec<_>>>()
+        .ok_or(())?;
     let buttons: Vec<_> = labels
         .iter()
         .enumerate()
@@ -294,17 +352,16 @@ fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
         }
     }
     if result != S_OK {
-        eprintln!("{text}");
-        return None;
+        return Err(());
     }
-    buttons
+    Ok(buttons
         .iter()
-        .position(|button| button.nButtonID == selected)
+        .position(|button| button.nButtonID == selected))
 }
 
 /// Use the classic Windows dialogs available on XP.
 #[cfg(hmcl_winxp)]
-fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
+fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     use std::ptr;
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;

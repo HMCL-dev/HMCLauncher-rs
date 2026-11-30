@@ -41,6 +41,9 @@ fn main() {
     let winxp = cfg!(feature = "winxp") && target == "i686-win7-windows-msvc";
     if winxp {
         println!("cargo:rustc-cfg=hmcl_winxp");
+        // XP lacks the modern dialog exports; resolve them only when the UI selects that path.
+        println!("cargo:rustc-link-arg=/DELAYLOAD:comctl32.dll");
+        println!("cargo:rustc-link-arg=delayimp.lib");
         println!("cargo:rerun-if-env-changed=VC_LTL");
         println!("cargo:rerun-if-env-changed=YY_THUNKS");
         println!("cargo:rerun-if-env-changed=VC_LTL_URL");

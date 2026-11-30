@@ -16,10 +16,22 @@ env:
 
 jobs:
   windows:
-    name: Windows universal
-    runs-on: windows-2022
+    name: Windows ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            target: i686-win7-windows-msvc
+          - arch: x86_64
+            target: x86_64-win7-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
     env:
-      LAUNCHER_PATH: target\i686-win7-windows-msvc\release\HMCLauncher.exe
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      LAUNCHER_PATH: target\${{ matrix.target }}\release\HMCLauncher.exe
     steps:
       - uses: actions/checkout@v7
       - name: Get short SHA
@@ -28,16 +40,21 @@ jobs:
       - name: Setup Rust
         shell: pwsh
         run: rustup toolchain install --profile minimal
+      - name: Test Windows arm64
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: cargo test --release --locked --target $env:TARGET
       - name: Build HMCLauncher
         shell: pwsh
         run: |
-          cargo build --release --locked --target i686-win7-windows-msvc
-          Copy-Item -Path $env:LAUNCHER_PATH -Destination target\HMCLauncher-${{ env.SHORT_SHA }}-windows-universal.exe
+          cargo build --release --locked --target $env:TARGET
+          Copy-Item -Path $env:LAUNCHER_PATH -Destination "target\HMCLauncher-$env:SHORT_SHA-windows-$env:ARCH.exe"
       - name: Upload HMCLauncher exe
         uses: actions/upload-artifact@v7
         with:
-          path: target\HMCLauncher-${{ env.SHORT_SHA }}-windows-universal.exe
+          path: target\HMCLauncher-${{ env.SHORT_SHA }}-windows-${{ matrix.arch }}.exe
           archive: false
+          if-no-files-found: error
       - name: Download HMCL jar
         shell: pwsh
         run: |
@@ -53,12 +70,13 @@ jobs:
 
           $mergedBytes = $exeBytes + $jarBytes
 
-          [System.IO.File]::WriteAllBytes("target\HMCL-$env:HMCL_VERSION.$env:SHORT_SHA-windows-universal.exe", $mergedBytes)
+          [System.IO.File]::WriteAllBytes("target\HMCL-$env:HMCL_VERSION.$env:SHORT_SHA-windows-$env:ARCH.exe", $mergedBytes)
       - name: Upload HMCL exe
         uses: actions/upload-artifact@v7
         with:
-          path: target\HMCL-${{ env.HMCL_VERSION }}.${{ env.SHORT_SHA }}-windows-universal.exe
+          path: target\HMCL-${{ env.HMCL_VERSION }}.${{ env.SHORT_SHA }}-windows-${{ matrix.arch }}.exe
           archive: false
+          if-no-files-found: error
 
   linux:
     name: Linux ${{ matrix.arch }}
@@ -174,7 +192,7 @@ jobs:
           mkdir release
           prefix="dist/HMCLauncher-${GITHUB_SHA:0:7}"
           version="${GITHUB_REF_NAME#v}"
-          for asset in "$prefix"-linux-* "$prefix"-macos-universal "$prefix"-windows-universal.exe; do
+          for asset in "$prefix"-linux-* "$prefix"-macos-universal "$prefix"-windows-*.exe; do
             mv "$asset" "release/HMCLauncher-$version${asset#"$prefix"}"
           done
           gh release create "$GITHUB_REF_NAME" release/* \

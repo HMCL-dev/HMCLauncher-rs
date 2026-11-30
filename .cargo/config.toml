@@ -8,10 +8,8 @@ rustflags = ["-C", "target-feature=+crt-static"]
 # The bundled RISC-V musl libc contains relocations that cannot link into a static PIE.
 rustflags = ["-C", "relocation-model=static"]
 
-[target.i686-win7-windows-msvc]
-# Match the legacy CMake /MT build so Windows 7 does not need the VC++ CRT/UCRT
-# installed separately while letting Rust's normal `std` entrypoint own process
-# startup.
+[target.'cfg(all(windows, target_env = "msvc"))']
+# Statically link the VC runtime so the launcher needs no separate redistributable.
 rustflags = ["-C", "target-feature=+crt-static"]
 
 [unstable]

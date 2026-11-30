@@ -78,7 +78,7 @@ pub fn run() -> i32 {
             .as_deref()
             .unwrap_or(Path::new(".hmcl")),
     );
-    let config_path = local_home.join("config").join("hmclauncher.json");
+    let config_path = local_home.join("config").join("boot-launcher.json");
     let config = Config::load(&config_path).unwrap_or_else(|error| {
         log!(
             "Using default configuration after failing to load {}: {error}",

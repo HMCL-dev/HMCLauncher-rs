@@ -3,7 +3,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-const SCHEMA_PREFIX: &str = "https://schemas.glavo.site/hmcl/hmclauncher/";
+const SCHEMA_PREFIX: &str = "https://schemas.glavo.site/hmcl/boot-launcher/";
 const SCHEMA_VERSION: [i32; 3] = [1, 0, 0];
 
 /// Format the canonical marker written for a new or upgraded configuration.
@@ -138,7 +138,7 @@ mod tests {
     fn reads_an_optional_json_object() {
         let dir = std::env::temp_dir().join(format!("hmcl-config-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        let path = dir.join("hmclauncher.json");
+        let path = dir.join("boot-launcher.json");
         assert!(Config::load(&path).unwrap().user_java.is_empty());
         assert!(!path.exists());
         assert!(Config::load(&dir).is_err());
@@ -155,7 +155,7 @@ mod tests {
             b"{\"unknown\":\"\xff\"}",
             br#"{"$schema":null}"#,
             br#"{"$schema":1}"#,
-            br#"{"$schema":"https://schemas.glavo.site/hmcl/hmclauncher/1.0.0","userJava":[false]}"#,
+            br#"{"$schema":"https://schemas.glavo.site/hmcl/boot-launcher/1.0.0","userJava":[false]}"#,
         ] {
             fs::write(&path, invalid).unwrap();
             assert_eq!(
@@ -213,18 +213,21 @@ mod tests {
     fn remembers_java_without_losing_other_settings() {
         let dir = std::env::temp_dir().join(format!("hmcl-user-java-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        let path = dir.join("config/hmclauncher.json");
+        let path = dir.join("config/boot-launcher.json");
         let java = Path::new("/jdk/bin/java");
         Config::remember_java(&path, java).unwrap();
         assert_eq!(Config::load(&path).unwrap().user_java, [java]);
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(
             json["$schema"],
-            "https://schemas.glavo.site/hmcl/hmclauncher/1.0.0"
+            "https://schemas.glavo.site/hmcl/boot-launcher/1.0.0"
         );
 
         let original =
             format!(r#"{{"$schema":"{SCHEMA_PREFIX}1.0.7","unknown":[1,true],"userJava":[]}}"#);
+        fs::rename(&path, path.with_file_name("hmclauncher.json")).unwrap();
+        assert!(Config::load(&path).unwrap().user_java.is_empty());
+        fs::remove_file(path.with_file_name("hmclauncher.json")).unwrap();
         fs::write(&path, original).unwrap();
         let other_java = Path::new("/new-jdk/bin/java");
         for binary in [java, other_java, java] {
@@ -250,7 +253,8 @@ mod tests {
             "{}",
             r#"{"$schema":"example.json"}"#,
             r#"{"$schema":"https://schemas.glavo.site/hmcl/launcher-settings/1.0.0"}"#,
-            r#"{"$schema":"https://schemas.glavo.site/hmcl/hmclauncher/2.0.0"}"#,
+            r#"{"$schema":"https://schemas.glavo.site/hmcl/hmclauncher/1.0.0"}"#,
+            r#"{"$schema":"https://schemas.glavo.site/hmcl/boot-launcher/2.0.0"}"#,
         ] {
             fs::write(&path, rejected).unwrap();
             assert!(Config::load(&path).is_err());

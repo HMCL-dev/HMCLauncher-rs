@@ -80,12 +80,22 @@ fn select_messages(locales: &[Locale]) -> &'static Messages {
         match locale.language() {
             "en" => return &EN,
             "zh" | "cmn" => {
-                return match (locale.script(), locale.region()) {
-                    (Some("Hans"), _) => &ZH_HANS,
-                    (Some("Hant"), _) => &ZH_HANT,
-                    (None, Some("TW" | "HK" | "MO")) => &ZH_HANT,
-                    _ => &ZH_HANS,
-                };
+                if let Some(script) = locale.script() {
+                    match script {
+                        "Hans" => return &ZH_HANS,
+                        "Hant" => return &ZH_HANT,
+                        _ => {}
+                    }
+                }
+
+                if let Some(region) = locale.region() {
+                    return match region {
+                        "TW" | "HK" | "MO" => &ZH_HANT,
+                        _ => &ZH_HANS,
+                    }
+                }
+
+                return &ZH_HANS;
             }
             _ => continue,
         }

@@ -6,13 +6,17 @@ pub(crate) struct Messages {
     pub(crate) self_path_error: &'static str,
     /// Shown when the bundled HMCL metadata is missing or unreadable.
     pub(crate) metadata_error: &'static str,
-    /// Shown when the Java installation selected by `HMCL_JAVA_HOME` cannot launch HMCL.
+    /// Shown when `HMCL_JAVA_HOME` does not resolve to a Java executable.
     pub(crate) invalid_java_home: &'static str,
+    /// Shown with the system error if Java could not start.
+    pub(crate) java_start_error: &'static str,
+    /// Shown with the exit code if Java terminates during HMCL startup.
+    pub(crate) java_early_exit: fn(u32) -> String,
     /// Shown when the JVM options cannot be split into arguments.
     pub(crate) invalid_jvm_options: &'static str,
-    /// Shown when none of the discovered Java runtimes could start HMCL.
+    /// Shown when no compatible Java was found.
     pub(crate) select_java_prompt: fn(u16) -> String,
-    /// Shown when the selected executable is unsuitable or could not start HMCL.
+    /// Shown when the selected executable fails validation.
     pub(crate) invalid_selected_java: &'static str,
     /// Label for choosing a Java executable.
     pub(crate) select_java: &'static str,
@@ -26,12 +30,16 @@ pub(crate) const EN: Messages = Messages {
     self_path_error: "Failed to get the exe path.",
     metadata_error: "HMCL could not start.\nThis file may be incomplete or damaged. Please download a fresh copy of HMCL.",
     invalid_java_home: "The Java path specified by HMCL_JAVA_HOME is invalid.\nPlease update it to a valid Java installation path or remove this environment variable.",
+    java_start_error: "HMCL could not start.\nThe system could not run the Java executable.",
+    java_early_exit: |code| {
+        format!("HMCL could not start.\nJava exited with code {code} during startup.")
+    },
     select_java_prompt: |major| {
         format!(
             "HMCL requires Java {major} or later.\nSelect an installed Java executable, or install Java and restart HMCL."
         )
     },
-    invalid_selected_java: "The selected Java executable could not start HMCL.",
+    invalid_selected_java: "The selected file is not a compatible Java executable.",
     select_java: "Select Java executable",
     #[cfg(windows)]
     open_java_download_page: "Open Java download page",
@@ -42,12 +50,14 @@ pub(crate) const ZH_HANS: Messages = Messages {
     self_path_error: "获取程序路径失败。",
     metadata_error: "HMCL 无法启动。\n文件可能不完整或已损坏，请重新下载 HMCL 后再试。",
     invalid_java_home: "HMCL_JAVA_HOME 所指向的 Java 路径无效。\n请更新或删除该变量。",
+    java_start_error: "HMCL 无法启动。\n系统无法运行 Java 可执行文件。",
+    java_early_exit: |code| format!("HMCL 无法启动。\nJava 在启动 HMCL 时退出，退出码为 {code}。"),
     select_java_prompt: |major| {
         format!(
             "HMCL 需要 Java {major} 或更高版本。\n请选择已安装的 Java 可执行文件，或安装 Java 后重新启动 HMCL。"
         )
     },
-    invalid_selected_java: "所选的 Java 可执行文件无法启动 HMCL。",
+    invalid_selected_java: "所选文件不是兼容的 Java 可执行文件。",
     select_java: "选择 Java 可执行文件",
     #[cfg(windows)]
     open_java_download_page: "打开 Java 下载页",
@@ -58,12 +68,14 @@ pub(crate) const ZH_HANT: Messages = Messages {
     self_path_error: "無法取得啟動器的路徑。",
     metadata_error: "HMCL 無法啟動。\n檔案可能不完整或已損毀，請重新下載 HMCL 後再試。",
     invalid_java_home: "HMCL_JAVA_HOME 指定的 Java 路徑無效。\n請將此環境變數設為有效的 Java 安裝路徑，或移除此變數。",
+    java_start_error: "HMCL 無法啟動。\n系統無法執行 Java 執行檔。",
+    java_early_exit: |code| format!("HMCL 無法啟動。\nJava 在啟動 HMCL 時結束，結束代碼為 {code}。"),
     select_java_prompt: |major| {
         format!(
             "HMCL 需要 Java {major} 或更新版本。\n請選擇已安裝的 Java 執行檔，或在安裝 Java 後重新啟動 HMCL。"
         )
     },
-    invalid_selected_java: "所選的 Java 執行檔無法啟動 HMCL。",
+    invalid_selected_java: "所選檔案不是相容的 Java 執行檔。",
     select_java: "選擇 Java 執行檔",
     #[cfg(windows)]
     open_java_download_page: "開啟 Java 下載頁面",

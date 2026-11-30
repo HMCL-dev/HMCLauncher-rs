@@ -13,8 +13,17 @@ pub(crate) use discovery::{find_java_in_home, find_java_runtimes, validate_user_
 pub(crate) use options::JavaOptions;
 pub(crate) use version::JavaVersion;
 
+/// Failure observed while starting HMCL with a Java executable.
+pub(crate) enum LaunchError {
+    /// The operating system could not start Java.
+    Start(std::io::Error),
+    /// Java exited unsuccessfully during the startup observation window.
+    #[cfg_attr(unix, expect(dead_code, reason = "exec replaces the launcher on Unix"))]
+    EarlyExit(u32),
+}
+
 /// Launch HMCL, replacing the current process on Unix. On Windows, an early nonzero exit is a failure.
-pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
+pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result<(), LaunchError> {
     let mut command = Command::new(executable);
 
     #[cfg(windows)]
@@ -42,15 +51,15 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
             let error = match command.spawn() {
                 Ok(mut child) => {
                     match early_exit_status(&mut child) {
-                        Ok(Some(status)) if !status.success() => {
+                        Ok(Some(status)) if let Some(code) = status.code() && code != 0 => {
                             log!("Java exited during startup with {status}: {path}");
-                            return false;
+                            return Err(LaunchError::EarlyExit(code as u32));
                         }
                         Err(error) => log!("Could not check Java process status for {path}: {error}"),
                         _ => {}
                     }
                     log!("Started Java process: {path}");
-                    return true;
+                    return Ok(());
                 }
                 Err(error) => error,
             };
@@ -63,7 +72,7 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> bool {
         }
     }
     log!("Failed to launch HMCL with {path}: {error}");
-    false
+    Err(LaunchError::Start(error))
 }
 
 /// Return the exit status if Java terminates within the startup observation window.

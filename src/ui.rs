@@ -1,4 +1,16 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Report the observed failure for a Java executable that was tried.
+pub(crate) fn show_launch_error(executable: &Path, error: crate::java::LaunchError) {
+    use crate::java::LaunchError;
+
+    let messages = crate::messages::current();
+    let reason = match error {
+        LaunchError::Start(error) => format!("{}\n{error}", messages.java_start_error),
+        LaunchError::EarlyExit(code) => (messages.java_early_exit)(code),
+    };
+    show_error(&format!("{reason}\n{}", executable.display()));
+}
 
 /// Report a startup error in a dialog or on stderr.
 pub(crate) fn show_error(text: &str) {
@@ -212,7 +224,7 @@ fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION,
         dwCommonButtons: TDCBF_CLOSE_BUTTON,
-        pszWindowTitle: w!("HMCL"),
+        pszWindowTitle: w!("Hello Minecraft! Launcher"),
         pszMainInstruction: heading.as_ptr(),
         pszContent: body.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
         Anonymous1: TASKDIALOGCONFIG_0 {

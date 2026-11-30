@@ -98,13 +98,15 @@ pub fn run() -> i32 {
 
     if let Some(home) = env_path("HMCL_JAVA_HOME") {
         log!("HMCL_JAVA_HOME: {}", home.display());
-        if let Some(executable) = find_java_in_home(&home)
-            && launch_jvm(&executable, &options)
-        {
-            return 0;
+        let Some(executable) = find_java_in_home(&home) else {
+            ui::show_error(messages::current().invalid_java_home);
+            return 1;
+        };
+        if let Err(error) = launch_jvm(&executable, &options) {
+            ui::show_launch_error(&executable, error);
+            return 1;
         }
-        ui::show_error(messages::current().invalid_java_home);
-        return 1;
+        return 0;
     }
 
     let mut candidates = find_java_runtimes(workdir, &local_home, arch, &config.user_java);
@@ -133,12 +135,18 @@ pub fn run() -> i32 {
     // Keep discovery order when all preferences are equal.
     candidates
         .sort_by_cached_key(|runtime| Reverse(runtime.launch_priority(arch, Arch::is_supported)));
+    let mut last_failure = None;
     for runtime in candidates {
-        if runtime.is_compatible(metadata.minimum_java_version)
-            && launch_jvm(&runtime.executable_path, &options)
-        {
-            return 0;
+        if runtime.is_compatible(metadata.minimum_java_version) {
+            match launch_jvm(&runtime.executable_path, &options) {
+                Ok(()) => return 0,
+                Err(error) => last_failure = Some((runtime.executable_path, error)),
+            }
         }
+    }
+    if let Some((executable, error)) = last_failure {
+        ui::show_launch_error(&executable, error);
+        return 1;
     }
 
     let download_url = arch.download_link();
@@ -154,9 +162,11 @@ pub fn run() -> i32 {
         if let Err(error) = Config::remember_java(&config_path, &executable) {
             log!("Failed to save {}: {error}", config_path.display());
         }
-        if launch_jvm(&executable, &options) {
-            return 0;
+        if let Err(error) = launch_jvm(&executable, &options) {
+            ui::show_launch_error(&executable, error);
+            return 1;
         }
+        return 0;
     }
     1
 }

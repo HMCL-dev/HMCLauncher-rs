@@ -38,7 +38,7 @@ use crate::platform::{Arch, env_path};
 /// Dotted launcher version reported at startup.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
-/// Match Java's String.isBlank() when interpreting HMCL_LOCAL_HOME.
+/// Match Java's String.isBlank() when interpreting HMCL environment variables.
 fn is_java_blank(value: &str) -> bool {
     value.chars().all(|ch| match ch {
         '\u{001C}'..='\u{001F}' => true,

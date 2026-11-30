@@ -11,9 +11,14 @@ pub struct Locale {
 }
 
 impl Locale {
-    /// Return the user's preferred UI locales, most preferred first.
-    /// An empty list means the platform supplied no usable preference.
+    /// Use a nonblank HMCL_LANGUAGE as the sole preference, or query the system in preference order.
+    /// An unparseable override yields an empty list.
     pub fn preferred() -> Vec<Self> {
+        if let Some(value) = std::env::var_os("HMCL_LANGUAGE")
+            && let Some(locales) = parse_language_override(&value.to_string_lossy())
+        {
+            return locales;
+        }
         cfg_select! {
             windows => {
                 use std::ptr;
@@ -106,6 +111,11 @@ impl Locale {
     }
 }
 
+/// A blank tag defers to the system. Any other value overrides the system list.
+fn parse_language_override(tag: &str) -> Option<Vec<Locale>> {
+    (!crate::is_java_blank(tag)).then(|| Locale::parse(tag).into_iter().collect())
+}
+
 /// Check whether a subtag contains exactly the given number of ASCII letters.
 fn alpha_subtag(value: &str, length: usize) -> bool {
     value.len() == length && value.bytes().all(|b| b.is_ascii_alphabetic())
@@ -146,6 +156,22 @@ fn unix_ui_locales(locale: Option<&str>, languages: Option<&str>) -> Vec<Locale>
 #[cfg(test)]
 mod tests {
     use super::Locale;
+
+    #[test]
+    fn honors_explicit_language_overrides() {
+        use super::parse_language_override;
+
+        for tag in ["zh-Hans", "zh-Hant", "zh-TW", "en-US", "fr"] {
+            assert_eq!(
+                parse_language_override(tag).unwrap(),
+                [Locale::parse(tag).unwrap()]
+            );
+        }
+        assert_eq!(parse_language_override("zh_TW"), Some(Vec::new()));
+        for blank in ["", " \t", "\u{3000}"] {
+            assert_eq!(parse_language_override(blank), None);
+        }
+    }
 
     /// Invalid entries are skipped and the first empty entry ends the list.
     #[test]

@@ -133,7 +133,7 @@ pub(crate) const ZH_HANT: Messages = Messages {
     open_java_download_page: "下載 Java\n在瀏覽器中開啟下載頁面",
 };
 
-/// Return the translation for the user's preferred UI languages, defaulting to English.
+/// Select the translation for the preferred UI locales.
 pub(crate) fn current() -> &'static Messages {
     select_messages(&Locale::preferred())
 }

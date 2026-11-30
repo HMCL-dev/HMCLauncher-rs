@@ -33,7 +33,7 @@ use crate::java::{
     JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm, validate_user_java,
 };
 use crate::metadata::Metadata;
-use crate::platform::{Arch, env_path, java_executable_name};
+use crate::platform::{Arch, env_path};
 
 /// Dotted launcher version reported at startup.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
@@ -42,7 +42,7 @@ pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 /// On Unix, the JVM replaces the launcher. On Windows, return zero after starting the JVM.
 /// Return one if startup fails.
 pub fn run() -> i32 {
-    let has_stdout = debug::init_stdout();
+    debug::init_stdout();
     let arch = Arch::current();
 
     let self_path = match env::current_exe() {
@@ -96,10 +96,9 @@ pub fn run() -> i32 {
         log!("HMCL version: {version}");
     }
 
-    let executable_name = java_executable_name(has_stdout);
     if let Some(home) = env_path("HMCL_JAVA_HOME") {
         log!("HMCL_JAVA_HOME: {}", home.display());
-        if let Some(executable) = find_java_in_home(&home, executable_name)
+        if let Some(executable) = find_java_in_home(&home)
             && launch_jvm(&executable, &options)
         {
             return 0;
@@ -108,13 +107,7 @@ pub fn run() -> i32 {
         return 1;
     }
 
-    let mut candidates = find_java_runtimes(
-        workdir,
-        &local_home,
-        arch,
-        executable_name,
-        &config.user_java,
-    );
+    let mut candidates = find_java_runtimes(workdir, &local_home, arch, &config.user_java);
     if candidates.is_empty() {
         log!("No Java runtime found.");
     } else {

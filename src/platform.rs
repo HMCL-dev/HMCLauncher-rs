@@ -34,18 +34,8 @@ pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Return the Java executable name, selecting the windowed variant on Windows without stdout.
-pub const fn java_executable_name(has_stdout: bool) -> &'static str {
-    cfg_select! {
-        windows => {
-            if has_stdout { "java.exe" } else { "javaw.exe" }
-        }
-        unix => {
-            let _ = has_stdout;
-            "java"
-        }
-    }
-}
+/// Java executable used for both graphical and console launches.
+pub const JAVA_EXECUTABLE_NAME: &str = if cfg!(windows) { "java.exe" } else { "java" };
 
 /// Processor architecture of a host or a Java executable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

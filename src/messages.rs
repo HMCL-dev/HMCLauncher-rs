@@ -56,7 +56,7 @@ pub(crate) const EN: Messages = Messages {
     },
     #[cfg(windows)]
     select_java: "Select an installed Java runtime",
-    select_java_executable: "Select Java executable",
+    select_java_executable: "Select Java",
     #[cfg(windows)]
     open_java_download_page: "Download Java\nOpen the download page in your browser",
 };
@@ -91,7 +91,7 @@ pub(crate) const ZH_HANS: Messages = Messages {
     },
     #[cfg(windows)]
     select_java: "选择已安装的 Java",
-    select_java_executable: "选择 Java 可执行文件",
+    select_java_executable: "选择 Java",
     #[cfg(windows)]
     open_java_download_page: "下载 Java\n在浏览器中打开下载页",
 };
@@ -128,7 +128,7 @@ pub(crate) const ZH_HANT: Messages = Messages {
     },
     #[cfg(windows)]
     select_java: "選擇已安裝的 Java",
-    select_java_executable: "選擇 Java 執行檔",
+    select_java_executable: "選擇 Java",
     #[cfg(windows)]
     open_java_download_page: "下載 Java\n在瀏覽器中開啟下載頁面",
 };

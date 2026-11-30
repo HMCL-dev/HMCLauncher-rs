@@ -133,6 +133,37 @@ pub(crate) const ZH_HANT: Messages = Messages {
     open_java_download_page: "下載 Java\n在瀏覽器中開啟下載頁面",
 };
 
+pub(crate) const LZH: Messages = Messages {
+    invalid_jvm_options: "HMCL_JAVA_OPTS 有誤，引號未合。",
+    self_path_error: "啟者所在之徑不可得。",
+    metadata_error: "HMCL 未能啟。\n此案或有殘缺，宜更引 HMCL 而試之。",
+    invalid_java_home: "循 HMCL_JAVA_HOME 所指之徑，未得爪哇。\n宜正其值，或除此變數。",
+    java_start_error: "HMCL 未能啟。\n此機不能行所擇之爪哇。",
+    java_early_exit: |code| format!("HMCL 未能啟。\n爪哇方啟 HMCL 而退，其退出碼為 {code}。"),
+    select_java_prompt: |major| format!("啟 HMCL 須爪哇 {major} 或其後之版。"),
+    #[cfg(unix)]
+    java_install_hint: "宜擇已裝之爪哇，或先裝爪哇，再啟 HMCL。",
+    invalid_selected_java: |error, minimum| match error {
+        InvalidExecutable => format!("宜於爪哇所裝之處，擇 bin 夾中之 {JAVA_EXECUTABLE_NAME}。"),
+        UnknownVersion => "此爪哇之版號不可得。\n宜另擇已裝之爪哇。".into(),
+        TooOld(major) => format!("所擇爪哇 {major} 已舊，宜擇爪哇 {minimum} 或其後之版。"),
+        UnknownArch => format!(
+            "未能辨此爪哇所適之機。\n宜擇適於 {} 之爪哇。",
+            Arch::current().display_name()
+        ),
+        UnsupportedArch(arch) => format!(
+            "此機不能行 {} 版爪哇。\n宜擇適於 {} 之爪哇。",
+            arch.display_name(),
+            Arch::current().display_name()
+        ),
+    },
+    #[cfg(windows)]
+    select_java: "擇已裝之爪哇",
+    select_java_executable: "擇爪哇",
+    #[cfg(windows)]
+    open_java_download_page: "引爪哇\n以瀏覽器啟其網頁",
+};
+
 /// Select the translation for the preferred UI locales.
 pub(crate) fn current() -> &'static Messages {
     select_messages(&Locale::preferred())
@@ -143,6 +174,7 @@ fn select_messages(locales: &[Locale]) -> &'static Messages {
     for locale in locales {
         match locale.language() {
             "en" => return &EN,
+            "lzh" => return &LZH,
             "zh" | "cmn" => {
                 if let Some(script) = locale.script() {
                     match script {
@@ -202,6 +234,20 @@ mod tests {
                 ZH_HANS.self_path_error
             );
         }
+    }
+
+    #[test]
+    fn selects_literary_chinese_in_preference_order() {
+        for tag in ["lzh", "LZH-Hant-TW"] {
+            assert_eq!(
+                messages_for_tags(["fr", tag, "zh-Hant"]).select_java_executable,
+                LZH.select_java_executable
+            );
+        }
+        assert_eq!(
+            messages_for_tags(["zh-Hant", "lzh"]).select_java_executable,
+            ZH_HANT.select_java_executable
+        );
     }
 
     /// Hant selects Traditional Chinese, as do TW, HK and MO when no script is given.

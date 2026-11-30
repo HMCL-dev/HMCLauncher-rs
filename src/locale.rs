@@ -161,7 +161,7 @@ mod tests {
     fn honors_explicit_language_overrides() {
         use super::parse_language_override;
 
-        for tag in ["zh-Hans", "zh-Hant", "zh-TW", "en-US", "fr"] {
+        for tag in ["zh-Hans", "zh-Hant", "zh-TW", "lzh", "en-US", "fr"] {
             assert_eq!(
                 parse_language_override(tag).unwrap(),
                 [Locale::parse(tag).unwrap()]

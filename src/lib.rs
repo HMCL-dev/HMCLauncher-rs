@@ -38,6 +38,15 @@ use crate::platform::{Arch, env_path};
 /// Dotted launcher version reported at startup.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
+/// Match Java's String.isBlank() when interpreting HMCL_LOCAL_HOME.
+fn is_java_blank(value: &str) -> bool {
+    value.chars().all(|ch| match ch {
+        '\u{001C}'..='\u{001F}' => true,
+        '\u{0085}' | '\u{00A0}' | '\u{2007}' | '\u{202F}' => false,
+        _ => ch.is_whitespace(),
+    })
+}
+
 /// Start HMCL with the first Java candidate that can be launched.
 /// On Unix, the JVM replaces the launcher. On Windows, return zero after starting the JVM.
 /// Return one if startup fails.
@@ -65,6 +74,7 @@ pub fn run() -> i32 {
     log!("EXE File: {}", self_path.display());
     let local_home = workdir.join(
         env_path("HMCL_LOCAL_HOME")
+            .filter(|path| !path.to_str().is_some_and(is_java_blank))
             .as_deref()
             .unwrap_or(Path::new(".hmcl")),
     );
@@ -176,4 +186,19 @@ pub fn run() -> i32 {
         return 0;
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_java_blank;
+
+    #[test]
+    fn recognizes_blank_local_home_values_like_java() {
+        for value in ["", " \t\n", "\u{3000}", "\u{001C}"] {
+            assert!(is_java_blank(value));
+        }
+        for value in [" data ", "\u{0085}", "\u{00A0}", "\u{2007}", "\u{202F}"] {
+            assert!(!is_java_blank(value));
+        }
+    }
 }

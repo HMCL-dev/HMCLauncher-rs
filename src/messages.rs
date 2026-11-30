@@ -164,6 +164,126 @@ pub(crate) const LZH: Messages = Messages {
     open_java_download_page: "引爪哇\n以瀏覽器啟其網頁",
 };
 
+pub(crate) const JA: Messages = Messages {
+    invalid_jvm_options: "HMCL_JAVA_OPTS の引用符が閉じていません。",
+    self_path_error: "ランチャーの実行ファイルのパスを取得できませんでした。",
+    metadata_error: "HMCL を起動できませんでした。\nファイルが不完全か、破損している可能性があります。HMCL を再度ダウンロードしてください。",
+    invalid_java_home: "HMCL_JAVA_HOME が指す場所に Java が見つかりません。\nJava のインストール先を指定するか、この環境変数を削除してください。",
+    java_start_error: "HMCL を起動できませんでした。\nシステムが Java の実行ファイルを起動できませんでした。",
+    java_early_exit: |code| format!("HMCL を起動できませんでした。\n起動中に Java が終了コード {code} で終了しました。"),
+    select_java_prompt: |major| format!("HMCL には Java {major} 以降が必要です。"),
+    #[cfg(unix)]
+    java_install_hint: "インストール済みの Java の実行ファイルを選択するか、Java をインストールして HMCL を再起動してください。",
+    invalid_selected_java: |error, minimum| match error {
+        InvalidExecutable => format!("Java のインストール先にある bin フォルダーから {JAVA_EXECUTABLE_NAME} を選択してください。"),
+        UnknownVersion => "選択した Java のバージョンを読み取れませんでした。\n別の Java を選択してください。".into(),
+        TooOld(major) => format!("選択した Java {major} は古すぎます。Java {minimum} 以降を選択してください。"),
+        UnknownArch => format!(
+            "選択した Java の対象アーキテクチャを特定できませんでした。\n{} 用の Java を選択してください。",
+            Arch::current().display_name()
+        ),
+        UnsupportedArch(arch) => format!(
+            "このコンピューターでは {} 用の Java を実行できません。\n{} 用の Java を選択してください。",
+            arch.display_name(), Arch::current().display_name()
+        ),
+    },
+    #[cfg(windows)]
+    select_java: "インストール済みの Java を選択",
+    select_java_executable: "Java を選択",
+    #[cfg(windows)]
+    open_java_download_page: "Java をダウンロード\nブラウザーでダウンロードページを開く",
+};
+
+pub(crate) const ES: Messages = Messages {
+    invalid_jvm_options: "Falta cerrar una comilla en HMCL_JAVA_OPTS.",
+    self_path_error: "No se pudo obtener la ruta del ejecutable del lanzador.",
+    metadata_error: "No se pudo iniciar HMCL.\nEs posible que el archivo esté incompleto o dañado. Vuelve a descargar HMCL.",
+    invalid_java_home: "No se encontró Java en la ruta indicada por HMCL_JAVA_HOME.\nIndica la ruta de instalación de Java o elimina esta variable de entorno.",
+    java_start_error: "No se pudo iniciar HMCL.\nEl sistema no pudo ejecutar Java.",
+    java_early_exit: |code| format!("No se pudo iniciar HMCL.\nJava se cerró durante el inicio con el código de salida {code}."),
+    select_java_prompt: |major| format!("HMCL requiere Java {major} o una versión posterior."),
+    #[cfg(unix)]
+    java_install_hint: "Selecciona el ejecutable de una instalación de Java o instala Java y reinicia HMCL.",
+    invalid_selected_java: |error, minimum| match error {
+        InvalidExecutable => format!("Selecciona {JAVA_EXECUTABLE_NAME} en la carpeta bin de tu instalación de Java."),
+        UnknownVersion => "No se pudo determinar la versión de Java.\nSelecciona otra instalación de Java.".into(),
+        TooOld(major) => format!("Java {major} es demasiado antiguo. Selecciona Java {minimum} o una versión posterior."),
+        UnknownArch => format!(
+            "No se pudo determinar la arquitectura de esta instalación de Java.\nSelecciona Java para {}.",
+            Arch::current().display_name()
+        ),
+        UnsupportedArch(arch) => format!(
+            "Este equipo no puede ejecutar Java para {}.\nSelecciona Java para {}.",
+            arch.display_name(), Arch::current().display_name()
+        ),
+    },
+    #[cfg(windows)]
+    select_java: "Seleccionar una instalación de Java",
+    select_java_executable: "Seleccionar Java",
+    #[cfg(windows)]
+    open_java_download_page: "Descargar Java\nAbrir la página de descarga en el navegador",
+};
+
+pub(crate) const RU: Messages = Messages {
+    invalid_jvm_options: "В HMCL_JAVA_OPTS не закрыта кавычка.",
+    self_path_error: "Не удалось определить путь к исполняемому файлу лаунчера.",
+    metadata_error: "Не удалось запустить HMCL.\nВозможно, файл повреждён или загружен не полностью. Скачайте HMCL ещё раз.",
+    invalid_java_home: "Java не найдена по пути, указанному в HMCL_JAVA_HOME.\nУкажите путь к установленной Java или удалите эту переменную среды.",
+    java_start_error: "Не удалось запустить HMCL.\nСистеме не удалось запустить исполняемый файл Java.",
+    java_early_exit: |code| format!("Не удалось запустить HMCL.\nПри запуске Java завершила работу с кодом {code}."),
+    select_java_prompt: |major| format!("Для HMCL требуется Java {major} или новее."),
+    #[cfg(unix)]
+    java_install_hint: "Выберите исполняемый файл установленной Java или установите Java и перезапустите HMCL.",
+    invalid_selected_java: |error, minimum| match error {
+        InvalidExecutable => format!("Выберите файл {JAVA_EXECUTABLE_NAME} в папке bin установленной Java."),
+        UnknownVersion => "Не удалось определить версию Java.\nВыберите другую установленную Java.".into(),
+        TooOld(major) => format!("Выбранная версия Java ({major}) устарела. Выберите Java {minimum} или новее."),
+        UnknownArch => format!(
+            "Не удалось определить архитектуру выбранной Java.\nВыберите Java для {}.",
+            Arch::current().display_name()
+        ),
+        UnsupportedArch(arch) => format!(
+            "На этом компьютере нельзя запустить Java для {}.\nВыберите Java для {}.",
+            arch.display_name(), Arch::current().display_name()
+        ),
+    },
+    #[cfg(windows)]
+    select_java: "Выбрать установленную Java",
+    select_java_executable: "Выбрать Java",
+    #[cfg(windows)]
+    open_java_download_page: "Скачать Java\nОткрыть страницу загрузки в браузере",
+};
+
+pub(crate) const UK: Messages = Messages {
+    invalid_jvm_options: "У HMCL_JAVA_OPTS пропущено закривальні лапки.",
+    self_path_error: "Не вдалося визначити шлях до виконуваного файлу запуску HMCL.",
+    metadata_error: "Не вдалося запустити HMCL.\nМожливо, файл пошкоджено або завантажено не повністю. Завантажте HMCL ще раз.",
+    invalid_java_home: "За шляхом, указаним у HMCL_JAVA_HOME, не знайдено Java.\nУкажіть шлях до встановленої Java або видаліть цю змінну середовища.",
+    java_start_error: "Не вдалося запустити HMCL.\nСистемі не вдалося запустити виконуваний файл Java.",
+    java_early_exit: |code| format!("Не вдалося запустити HMCL.\nПід час запуску Java завершила роботу з кодом {code}."),
+    select_java_prompt: |major| format!("Для HMCL потрібна Java {major} або новіша версія."),
+    #[cfg(unix)]
+    java_install_hint: "Виберіть виконуваний файл установленої Java або встановіть Java й перезапустіть HMCL.",
+    invalid_selected_java: |error, minimum| match error {
+        InvalidExecutable => format!("Виберіть файл {JAVA_EXECUTABLE_NAME} у теці bin установленої Java."),
+        UnknownVersion => "Не вдалося визначити версію Java.\nВиберіть іншу встановлену Java.".into(),
+        TooOld(major) => format!("Вибрана версія Java ({major}) застаріла. Виберіть Java {minimum} або новішу версію."),
+        UnknownArch => format!(
+            "Не вдалося визначити архітектуру вибраної Java.\nВиберіть Java для {}.",
+            Arch::current().display_name()
+        ),
+        UnsupportedArch(arch) => format!(
+            "Цей комп’ютер не може запустити Java для {}.\nВиберіть Java для {}.",
+            arch.display_name(), Arch::current().display_name()
+        ),
+    },
+    #[cfg(windows)]
+    select_java: "Вибрати встановлену Java",
+    select_java_executable: "Вибрати Java",
+    #[cfg(windows)]
+    open_java_download_page: "Завантажити Java\nВідкрити сторінку завантаження в браузері",
+};
+
 /// Select the translation for the preferred UI locales.
 pub(crate) fn current() -> &'static Messages {
     select_messages(&Locale::preferred())
@@ -174,7 +294,11 @@ fn select_messages(locales: &[Locale]) -> &'static Messages {
     for locale in locales {
         match locale.language() {
             "en" => return &EN,
+            "es" => return &ES,
+            "ja" => return &JA,
             "lzh" => return &LZH,
+            "ru" => return &RU,
+            "uk" => return &UK,
             "zh" | "cmn" => {
                 if let Some(script) = locale.script() {
                     match script {
@@ -237,6 +361,23 @@ mod tests {
     }
 
     #[test]
+    fn selects_translations_by_primary_language() {
+        for (tag, regional_tag, expected) in [
+            ("ja", "ja-JP", &JA),
+            ("es", "es-MX", &ES),
+            ("ru", "ru-RU", &RU),
+            ("uk", "uk-UA", &UK),
+        ] {
+            for preference in [tag, regional_tag] {
+                assert_eq!(
+                    messages_for_tags(["fr", preference, "en"]).select_java_executable,
+                    expected.select_java_executable
+                );
+            }
+        }
+    }
+
+    #[test]
     fn selects_literary_chinese_in_preference_order() {
         for tag in ["lzh", "LZH-Hant-TW"] {
             assert_eq!(
@@ -266,7 +407,7 @@ mod tests {
     fn falls_back_to_english() {
         assert_eq!(select_messages(&[]).self_path_error, EN.self_path_error);
         assert_eq!(
-            messages_for_tags(["ja-JP", "fr"]).self_path_error,
+            messages_for_tags(["de-DE", "fr"]).self_path_error,
             EN.self_path_error
         );
     }

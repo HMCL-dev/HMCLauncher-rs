@@ -6,8 +6,6 @@ compile_error!("Unsupported launcher target OS");
 
 mod config;
 mod debug;
-#[cfg(windows)]
-pub mod download;
 mod java;
 /// Language tags and the user's preferred UI locales.
 pub mod locale;

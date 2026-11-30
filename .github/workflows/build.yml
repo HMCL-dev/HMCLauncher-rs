@@ -24,6 +24,7 @@ jobs:
         include:
           - arch: x86
             target: i686-win7-windows-msvc
+            cargo_args: --features winxp
           - arch: x86_64
             target: x86_64-win7-windows-msvc
           - arch: arm64
@@ -47,7 +48,7 @@ jobs:
       - name: Build HMCLauncher
         shell: pwsh
         run: |
-          cargo build --release --locked --target $env:TARGET
+          cargo build --release --locked --target $env:TARGET ${{ matrix.cargo_args }}
           Copy-Item -Path $env:LAUNCHER_PATH -Destination "target\HMCLauncher-$env:SHORT_SHA-windows-$env:ARCH.exe"
       - name: Upload HMCLauncher exe
         uses: actions/upload-artifact@v7

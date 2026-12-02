@@ -133,20 +133,15 @@ fn resolve_user_java(path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }
-    cfg_select! {
-        windows => {
-            if !name.eq_ignore_ascii_case(JAVA_EXECUTABLE_NAME) || !path.is_file() {
-                return None;
-            }
-            Some(path.to_owned())
-        }
-        unix => {
-            if name != JAVA_EXECUTABLE_NAME {
-                return None;
-            }
-            resolve_java_executable(path.to_owned())
-        }
+    let matches_name = if cfg!(windows) {
+        name.eq_ignore_ascii_case(JAVA_EXECUTABLE_NAME)
+    } else {
+        name == JAVA_EXECUTABLE_NAME
+    };
+    if !matches_name {
+        return None;
     }
+    resolve_java_executable(path.to_owned())
 }
 
 /// Find the executable in a Java home, including macOS JDK and managed JRE bundles.

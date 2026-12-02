@@ -5,15 +5,10 @@ use std::{env, path::PathBuf};
 #[cfg(windows)]
 pub(crate) use windows::read_executable_arch;
 
-/// Return true for a regular file whose final path component is not a reparse point.
+/// Return true for a regular file whose final path component is not a symlink.
 #[cfg(windows)]
 pub fn is_regular_file(path: &std::path::Path) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-
-    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
-        metadata.is_file() && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
-    })
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
 }
 
 /// Return whether the current user may execute the regular file at this path.

@@ -220,15 +220,14 @@ fn trim_path_entry(entry: &OsStr) -> &Path {
     Path::new(trimmed)
 }
 
-/// Probe PATH in order, skipping empty entries and Oracle's shared shim on Windows.
-fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr) {
-    for entry in env::split_paths(path) {
-        #[cfg(windows)]
-        let executable = {
+/// Build the candidate Java executable path for a single PATH entry, skipping ignored entries.
+fn path_entry_executable(entry: &Path) -> Option<PathBuf> {
+    cfg_select! {
+        windows => {
             const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
             let directory = trim_path_entry(entry.as_os_str());
             if directory.as_os_str().is_empty() {
-                continue;
+                return None;
             }
             let executable = directory.join(JAVA_EXECUTABLE_NAME);
             if executable
@@ -237,13 +236,23 @@ fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr) {
                 .windows(ORACLE_JAVA.len())
                 .any(|part| part == ORACLE_JAVA)
             {
-                continue;
+                return None;
             }
-            executable
-        };
-        #[cfg(unix)]
-        let executable = entry.join(JAVA_EXECUTABLE_NAME);
-        if let Some(executable) = resolve_java_executable(executable) {
+            Some(executable)
+        }
+        unix => {
+            if entry.as_os_str().is_empty() {
+                return None;
+            }
+            Some(entry.join(JAVA_EXECUTABLE_NAME))
+        }
+    }
+}
+
+/// Probe PATH in order, skipping empty entries and Oracle's shared shim on Windows.
+fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr) {
+    for entry in env::split_paths(path) {
+        if let Some(executable) = path_entry_executable(&entry).and_then(resolve_java_executable) {
             add_java(result, executable, JavaSource::Path);
         }
     }
@@ -409,5 +418,21 @@ mod tests {
         );
         assert!(!bin.join("java.started").exists());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Empty PATH segments are ignored instead of resolving `./java` in the working directory.
+    #[test]
+    fn path_entry_executable_skips_empty_entries() {
+        let candidates: Vec<PathBuf> = env::split_paths(OsStr::new(":/usr/bin::/opt/bin :"))
+            .filter_map(|entry| path_entry_executable(&entry))
+            .collect();
+        assert_eq!(
+            candidates,
+            vec![
+                PathBuf::from("/usr/bin/java"),
+                PathBuf::from("/opt/bin /java"),
+            ]
+        );
+        assert_eq!(path_entry_executable(Path::new("")), None);
     }
 }

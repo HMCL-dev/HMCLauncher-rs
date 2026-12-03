@@ -8,6 +8,8 @@ pub(crate) struct Metadata {
     pub(crate) version: Option<String>,
     /// Minimum Java major version, or 8 if the property is absent or invalid.
     pub(crate) minimum_java_version: u16,
+    /// Maximum verified Java major version, or `u16::MAX` if absent or invalid.
+    pub(crate) maximum_verified_java_version: u16,
 }
 
 impl Metadata {
@@ -30,13 +32,20 @@ impl Metadata {
         }
         let mut properties = jprop::parse_str_to_map(text)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid properties syntax"))?;
+        let minimum_java_version = properties
+            .get("hmcl.java.version.minimum")
+            .and_then(|value| value.trim().parse::<u16>().ok())
+            .filter(|&version| version > 0)
+            .unwrap_or(8);
+        let maximum_verified_java_version = properties
+            .get("hmcl.java.version.verified.maximum")
+            .and_then(|value| value.trim().parse::<u16>().ok())
+            .filter(|&version| version >= minimum_java_version)
+            .unwrap_or(u16::MAX);
         Ok(Self {
             version: properties.remove("hmcl.version"),
-            minimum_java_version: properties
-                .get("hmcl.java.version.minimum")
-                .and_then(|value| value.trim().parse::<u16>().ok())
-                .filter(|&version| version > 0)
-                .unwrap_or(8),
+            minimum_java_version,
+            maximum_verified_java_version,
         })
     }
 }
@@ -62,7 +71,7 @@ mod tests {
 
     #[test]
     fn reads_metadata_from_plain_and_prefixed_jars() {
-        let properties = b"# Build properties\nhmcl.version=old\nhmcl.version: 3.17.\\\n  3\nhmcl.java.version.minimum=21\n";
+        let properties = b"# Build properties\nhmcl.version=old\nhmcl.version: 3.17.\\\n  3\nhmcl.java.version.minimum=21\nhmcl.java.version.verified.maximum=25\n";
         for (prefix, method) in [
             (&b""[..], CompressionMethod::Stored),
             (&b"MZ launcher"[..], CompressionMethod::Deflated),
@@ -72,6 +81,7 @@ mod tests {
             let metadata = Metadata::from_jar(Cursor::new([prefix, &archive].concat())).unwrap();
             assert_eq!(metadata.version.as_deref(), Some("3.17.3"));
             assert_eq!(metadata.minimum_java_version, 21);
+            assert_eq!(metadata.maximum_verified_java_version, 25);
         }
     }
 
@@ -111,6 +121,7 @@ mod tests {
         let metadata = Metadata::from_jar(Cursor::new(archive)).unwrap();
         assert!(metadata.version.is_none());
         assert_eq!(metadata.minimum_java_version, 8);
+        assert_eq!(metadata.maximum_verified_java_version, u16::MAX);
     }
 
     #[test]
@@ -124,6 +135,33 @@ mod tests {
             );
             let metadata = Metadata::from_jar(Cursor::new(archive)).unwrap();
             assert_eq!(metadata.minimum_java_version, 8);
+        }
+    }
+
+    #[test]
+    fn validates_maximum_verified_java_version() {
+        let equal = jar(
+            "assets/hmcl.properties",
+            b"hmcl.java.version.minimum=21\nhmcl.java.version.verified.maximum=21\n",
+            CompressionMethod::Stored,
+        );
+        assert_eq!(
+            Metadata::from_jar(Cursor::new(equal))
+                .unwrap()
+                .maximum_verified_java_version,
+            21
+        );
+
+        for value in ["", "0", "20", "invalid", "65536"] {
+            let properties =
+                format!("hmcl.java.version.minimum=21\nhmcl.java.version.verified.maximum={value}");
+            let archive = jar(
+                "assets/hmcl.properties",
+                properties.as_bytes(),
+                CompressionMethod::Stored,
+            );
+            let metadata = Metadata::from_jar(Cursor::new(archive)).unwrap();
+            assert_eq!(metadata.maximum_verified_java_version, u16::MAX, "{value}");
         }
     }
 }

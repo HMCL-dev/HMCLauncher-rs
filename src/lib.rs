@@ -104,6 +104,12 @@ pub fn run() -> i32 {
     if let Some(version) = &metadata.version {
         log!("HMCL version: {version}");
     }
+    if metadata.maximum_verified_java_version != u16::MAX {
+        log!(
+            "Maximum verified Java version: {}",
+            metadata.maximum_verified_java_version
+        );
+    }
 
     if let Some(home) = env_path("HMCL_JAVA_HOME") {
         log!("HMCL_JAVA_HOME: {}", home.display());
@@ -142,8 +148,13 @@ pub fn run() -> i32 {
     }
 
     // Keep discovery order when all preferences are equal.
-    candidates
-        .sort_by_cached_key(|runtime| Reverse(runtime.launch_priority(arch, Arch::is_supported)));
+    candidates.sort_by_cached_key(|runtime| {
+        Reverse(runtime.launch_priority(
+            arch,
+            metadata.maximum_verified_java_version,
+            Arch::is_supported,
+        ))
+    });
     let mut last_failure = None;
     let mut saved_java_failure = None;
     for runtime in candidates {

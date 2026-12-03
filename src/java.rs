@@ -173,12 +173,13 @@ impl JavaRuntime {
         Ok(())
     }
 
-    /// Rank automatic launch candidates by source, architecture, and then version.
+    /// Rank automatic launch candidates by source, architecture, verification status, and version.
     pub(crate) fn launch_priority(
         &self,
         native_arch: Arch,
+        maximum_verified_version: u16,
         is_arch_supported: impl Fn(Arch) -> bool,
-    ) -> (u8, u8, JavaVersion) {
+    ) -> (u8, u8, (bool, u16, u16, u16, u16)) {
         let source = if self.sources.contains(&JavaSource::Bundled) {
             2
         } else if self.sources.contains(&JavaSource::JavaHome) {
@@ -191,7 +192,11 @@ impl JavaRuntime {
             Some(arch) if arch.is_64_bit() && is_arch_supported(arch) => 1,
             _ => 0,
         };
-        (source, architecture, self.version)
+        (
+            source,
+            architecture,
+            self.version.priority_key(maximum_verified_version),
+        )
     }
 
     /// Read the version and architecture of an existing Java executable.
@@ -302,14 +307,45 @@ mod tests {
 
         let priorities = candidates
             .each_ref()
-            .map(|jre| jre.launch_priority(ARM64, |arch| matches!(arch, X86 | X86_64)));
+            .map(|jre| jre.launch_priority(ARM64, u16::MAX, |arch| matches!(arch, X86 | X86_64)));
         assert!(priorities.is_sorted_by(|a, b| a > b));
         assert_eq!(priorities[1].1, 0);
         let priorities = candidates
             .each_ref()
-            .map(|jre| jre.launch_priority(ARM64, |arch| arch == RISCV64));
+            .map(|jre| jre.launch_priority(ARM64, u16::MAX, |arch| arch == RISCV64));
         assert!(priorities[3] < priorities[4]);
         assert_eq!(priorities[4].1, 1);
+    }
+
+    /// Verified versions outrank unverified ones, and unverified majors prefer the closest version.
+    #[test]
+    fn deprioritizes_versions_above_maximum_verified_version() {
+        use Arch::{X86, X86_64};
+        use JavaSource::{Bundled, JavaHome, Path};
+
+        let candidates = [
+            ([Bundled].into(), Some(X86), [28, 0, 0, 0]),
+            ([JavaHome].into(), Some(X86), [28, 0, 0, 0]),
+            ([Path].into(), Some(X86_64), [25, 0, 2, 0]),
+            ([Path].into(), Some(X86_64), [25, 0, 1, 0]),
+            ([Path].into(), Some(X86_64), [21, 0, 5, 0]),
+            ([Path].into(), Some(X86_64), [26, 0, 2, 0]),
+            ([Path].into(), Some(X86_64), [26, 0, 1, 0]),
+            ([Path].into(), Some(X86_64), [28, 0, 0, 0]),
+            ([Path].into(), Some(X86_64), [u16::MAX, 0, 0, 0]),
+            ([Path].into(), Some(X86), [25, 0, 2, 0]),
+        ]
+        .map(|(sources, arch, version)| JavaRuntime {
+            sources,
+            arch,
+            version: JavaVersion::from(version),
+            executable_path: PathBuf::new(),
+        });
+
+        let priorities = candidates
+            .each_ref()
+            .map(|jre| jre.launch_priority(X86_64, 25, |arch| matches!(arch, X86 | X86_64)));
+        assert!(priorities.is_sorted_by(|a, b| a > b));
     }
 
     /// Legacy update numbers and modern version suffixes produce comparable versions.

@@ -1,15 +1,15 @@
 use std::path::{Path, PathBuf};
 
-/// Report the observed failure for a Java executable that was tried.
-pub(crate) fn show_launch_error(executable: &Path, error: crate::java::LaunchError) {
-    use crate::java::LaunchError;
+use crate::java::{JavaSelectionError, LaunchError};
 
+/// Format the launch failure with the executable path.
+pub(crate) fn launch_error_message(executable: &Path, error: LaunchError) -> String {
     let messages = crate::messages::current();
     let reason = match error {
         LaunchError::Start(error) => format!("{}\n{error}", messages.java_start_error),
         LaunchError::EarlyExit(code) => (messages.java_early_exit)(code),
     };
-    show_error(&format!("{reason}\n{}", executable.display()));
+    format!("{reason}\n{}", executable.display())
 }
 
 /// Report a startup error in a dialog or on stderr.
@@ -51,16 +51,26 @@ pub(crate) fn show_error(text: &str) {
     }
 }
 
-/// Prompt for a Java executable, with installation guidance if the user needs Java.
+/// Reason for offering the Java file picker.
+pub(crate) enum JavaPrompt {
+    Missing,
+    Invalid(JavaSelectionError),
+    LaunchFailed(String),
+}
+
+/// Offer another Java after a launch failure, or installation guidance when Java is missing.
 pub(crate) fn select_java(
     url: Option<&str>,
     minimum_java_version: u16,
-    error: Option<crate::java::JavaSelectionError>,
+    reason: JavaPrompt,
 ) -> Option<PathBuf> {
     let messages = crate::messages::current();
-    let prompt = match error {
-        Some(error) => (messages.invalid_selected_java)(error, minimum_java_version),
-        None => (messages.select_java_prompt)(minimum_java_version),
+    let offer_install = !matches!(reason, JavaPrompt::LaunchFailed(_));
+    let url = url.filter(|_| offer_install);
+    let prompt = match reason {
+        JavaPrompt::Missing => (messages.select_java_prompt)(minimum_java_version),
+        JavaPrompt::Invalid(error) => (messages.invalid_selected_java)(error, minimum_java_version),
+        JavaPrompt::LaunchFailed(message) => message,
     };
     cfg_select! {
         windows => {
@@ -86,8 +96,10 @@ pub(crate) fn select_java(
             use std::os::unix::ffi::OsStrExt;
 
             let mut prompt = prompt;
-            prompt.push('\n');
-            prompt.push_str(messages.java_install_hint);
+            if offer_install {
+                prompt.push('\n');
+                prompt.push_str(messages.java_install_hint);
+            }
             if let Some(url) = url {
                 prompt.push('\n');
                 prompt.push_str(url);

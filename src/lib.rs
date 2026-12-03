@@ -32,6 +32,7 @@ use crate::java::{
 };
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path};
+use crate::ui::JavaPrompt;
 
 /// Dotted launcher version reported at startup.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
@@ -111,7 +112,7 @@ pub fn run() -> i32 {
             return 1;
         };
         if let Err(error) = launch_jvm(&executable, &options) {
-            ui::show_launch_error(&executable, error);
+            ui::show_error(&ui::launch_error_message(&executable, error));
             return 1;
         }
         return 0;
@@ -144,6 +145,7 @@ pub fn run() -> i32 {
     candidates
         .sort_by_cached_key(|runtime| Reverse(runtime.launch_priority(arch, Arch::is_supported)));
     let mut last_failure = None;
+    let mut saved_java_failure = None;
     for runtime in candidates {
         if runtime
             .check_compatibility(metadata.minimum_java_version)
@@ -151,44 +153,82 @@ pub fn run() -> i32 {
         {
             match launch_jvm(&runtime.executable_path, &options) {
                 Ok(()) => return 0,
+                Err(error) if runtime.sources.contains(&JavaSource::User) => {
+                    saved_java_failure = Some((runtime.executable_path, error));
+                }
                 Err(error) => last_failure = Some((runtime.executable_path, error)),
             }
         }
     }
-    if let Some((executable, error)) = last_failure {
-        ui::show_launch_error(&executable, error);
+    let mut prompt = if let Some((executable, error)) = saved_java_failure {
+        JavaPrompt::LaunchFailed(ui::launch_error_message(&executable, error))
+    } else if let Some((executable, error)) = last_failure {
+        ui::show_error(&ui::launch_error_message(&executable, error));
         return 1;
-    }
-
+    } else {
+        JavaPrompt::Missing
+    };
     let download_url = arch.download_link();
-    let mut selection_error = None;
     while let Some(executable) =
-        ui::select_java(download_url, metadata.minimum_java_version, selection_error)
+        ui::select_java(download_url, metadata.minimum_java_version, prompt)
     {
         if let Err(error) = validate_user_java(&executable, metadata.minimum_java_version) {
             log!(
                 "Incompatible Java executable: {} ({error:?})",
                 executable.display()
             );
-            selection_error = Some(error);
+            prompt = JavaPrompt::Invalid(error);
             continue;
         }
-        // A successful launch on Unix replaces this process.
-        if let Err(error) = Config::remember_java(&config_path, &executable) {
-            log!("Failed to save {}: {error}", config_path.display());
-        }
-        if let Err(error) = launch_jvm(&executable, &options) {
-            ui::show_launch_error(&executable, error);
-            return 1;
+        if let Err(error) = launch_selected_java(&config_path, &executable, &options) {
+            prompt = JavaPrompt::LaunchFailed(ui::launch_error_message(&executable, error));
+            continue;
         }
         return 0;
     }
     1
 }
 
+/// Remember a selection after startup on Windows, or before process replacement on Unix.
+fn launch_selected_java(
+    config_path: &Path,
+    executable: &Path,
+    options: &JavaOptions<'_>,
+) -> Result<(), java::LaunchError> {
+    let remember = || {
+        if let Err(error) = Config::remember_java(config_path, executable) {
+            log!("Failed to save {}: {error}", config_path.display());
+        }
+    };
+    #[cfg(unix)]
+    remember();
+    launch_jvm(executable, options)?;
+    #[cfg(windows)]
+    remember();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_java_blank;
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_java_start_does_not_create_config() {
+        use super::*;
+        use std::fs;
+
+        let dir = env::temp_dir().join(format!("hmcl-selected-java-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let config = dir.join("boot-launcher.json");
+        let options = JavaOptions::new(&dir, Path::new("hmcl.jar"), None).unwrap();
+        assert!(matches!(
+            launch_selected_java(&config, &dir.join("missing.exe"), &options),
+            Err(java::LaunchError::Start(_))
+        ));
+        assert!(!config.exists());
+        fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn recognizes_blank_local_home_values_like_java() {

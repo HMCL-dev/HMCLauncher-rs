@@ -28,7 +28,7 @@ use std::path::Path;
 use crate::config::Config;
 use crate::debug::log;
 use crate::java::{
-    JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm, validate_user_java,
+    JavaOptions, JavaSource, find_java_in_home, find_java_runtimes, launch_jvm, validate_user_java,
 };
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path};
@@ -106,7 +106,7 @@ pub fn run() -> i32 {
 
     if let Some(home) = env_path("HMCL_JAVA_HOME") {
         log!("HMCL_JAVA_HOME: {}", home.display());
-        let Some(executable) = find_java_in_home(&home) else {
+        let Some(executable) = find_java_in_home(&home, JavaSource::JavaHome) else {
             ui::show_error(messages::current().invalid_java_home);
             return 1;
         };

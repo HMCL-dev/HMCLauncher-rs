@@ -101,8 +101,10 @@ pub(crate) fn find_java_runtimes(
             for entry in entries.flatten() {
                 let name = entry.file_name();
                 if (name == "openjdk" || name.as_encoded_bytes().starts_with(b"openjdk@"))
-                    && let Some(executable) =
-                        resolve_java_executable(entry.path().join("bin").join(JAVA_EXECUTABLE_NAME))
+                    && let Some(executable) = resolve_java_executable(
+                        entry.path().join("bin").join(JAVA_EXECUTABLE_NAME),
+                        JavaSource::System,
+                    )
                 {
                     add_java(&mut java_runtimes, executable, JavaSource::System);
                 }
@@ -141,11 +143,11 @@ fn resolve_user_java(path: &Path) -> Option<PathBuf> {
     if !matches_name {
         return None;
     }
-    resolve_java_executable(path.to_owned())
+    resolve_java_executable(path.to_owned(), JavaSource::User)
 }
 
 /// Find the executable in a Java home, including macOS JDK and managed JRE bundles.
-pub(crate) fn find_java_in_home(home: &Path) -> Option<PathBuf> {
+pub(crate) fn find_java_in_home(home: &Path, source: JavaSource) -> Option<PathBuf> {
     let bin_dirs: &[&str] = if cfg!(target_os = "macos") {
         &["bin", "Contents/Home/bin", "jre.bundle/Contents/Home/bin"]
     } else {
@@ -153,11 +155,11 @@ pub(crate) fn find_java_in_home(home: &Path) -> Option<PathBuf> {
     };
     bin_dirs
         .iter()
-        .find_map(|bin| resolve_java_executable(home.join(bin).join(JAVA_EXECUTABLE_NAME)))
+        .find_map(|bin| resolve_java_executable(home.join(bin).join(JAVA_EXECUTABLE_NAME), source))
 }
 
 /// Resolve a runnable Java executable, excluding the macOS system stub.
-fn resolve_java_executable(executable: PathBuf) -> Option<PathBuf> {
+fn resolve_java_executable(executable: PathBuf, source: JavaSource) -> Option<PathBuf> {
     #[cfg(unix)]
     let executable = executable.canonicalize().ok()?;
     #[cfg(target_os = "macos")]
@@ -169,12 +171,17 @@ fn resolve_java_executable(executable: PathBuf) -> Option<PathBuf> {
             return None;
         }
     }
-    is_executable_file(&executable).then_some(executable)
+    let usable = match source {
+        // Follow the final file symlink when the user explicitly chose this path or Java home.
+        JavaSource::User | JavaSource::JavaHome if cfg!(windows) => executable.is_file(),
+        _ => is_executable_file(&executable),
+    };
+    usable.then_some(executable)
 }
 
 /// Record the first executable found in this Java home.
 fn try_add_java_home(runtimes: &mut Vec<JavaRuntime>, home: &Path, source: JavaSource) {
-    if let Some(executable) = find_java_in_home(home) {
+    if let Some(executable) = find_java_in_home(home, source) {
         add_java(runtimes, executable, source);
     }
 }
@@ -247,7 +254,9 @@ fn path_entry_executable(entry: &Path) -> Option<PathBuf> {
 /// Probe PATH in order, skipping empty entries and Oracle's shared shim on Windows.
 fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr) {
     for entry in env::split_paths(path) {
-        if let Some(executable) = path_entry_executable(&entry).and_then(resolve_java_executable) {
+        if let Some(executable) = path_entry_executable(&entry)
+            .and_then(|path| resolve_java_executable(path, JavaSource::Path))
+        {
             add_java(result, executable, JavaSource::Path);
         }
     }
@@ -329,7 +338,7 @@ mod tests {
             )
             .unwrap();
         }
-        assert!(find_java_in_home(Path::new("/usr")).is_none());
+        assert!(find_java_in_home(Path::new("/usr"), JavaSource::JavaHome).is_none());
         let mut found = Vec::new();
         search_java_in_dir(&mut found, &root, JavaSource::System);
         fs::remove_dir_all(root).unwrap();

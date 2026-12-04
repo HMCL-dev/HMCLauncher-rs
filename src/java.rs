@@ -25,6 +25,14 @@ pub(crate) enum LaunchError {
 /// Launch HMCL, replacing the current process on Unix. On Windows, an early nonzero exit is a failure.
 pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result<(), LaunchError> {
     let mut command = Command::new(executable);
+    command
+        .args(&options.jvm_options)
+        .arg("-jar")
+        .arg(options.jar_path)
+        .current_dir(options.workdir);
+
+    #[cfg(unix)]
+    command.args(std::env::args_os().skip(1));
 
     #[cfg(windows)]
     {
@@ -34,6 +42,10 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result
             GetConsoleCP, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
         };
         use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, NORMAL_PRIORITY_CLASS};
+
+        if let Some(args) = crate::win32::raw_command_line_args() {
+            command.raw_arg(args);
+        }
 
         let mut flags = NORMAL_PRIORITY_CLASS;
         if unsafe { GetConsoleCP() } == 0 {
@@ -54,12 +66,6 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result
             .stdout(stdio(STD_OUTPUT_HANDLE))
             .stderr(stdio(STD_ERROR_HANDLE));
     }
-
-    command
-        .args(&options.jvm_options)
-        .arg("-jar")
-        .arg(options.jar_path)
-        .current_dir(options.workdir);
 
     let path = executable.display();
     cfg_select! {

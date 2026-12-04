@@ -1,4 +1,4 @@
-//! Windows string conversion, standard handles, and registry access.
+//! Windows command line, string conversion, standard handles, and registry access.
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::ptr;
@@ -7,6 +7,28 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
     RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
 };
+
+/// Return the raw argument tail so Java can distinguish quoted and unquoted wildcards.
+pub(crate) fn raw_command_line_args() -> Option<OsString> {
+    use windows_sys::Win32::Globalization::lstrlenW;
+    use windows_sys::Win32::System::Environment::GetCommandLineW;
+
+    // SAFETY: GetCommandLineW returns a process-owned, NUL-terminated UTF-16 string.
+    let units = unsafe {
+        let command_line = GetCommandLineW();
+        std::slice::from_raw_parts(command_line, lstrlenW(command_line) as usize)
+    };
+    // In argv[0], quotes toggle quoting even after a backslash.
+    let mut quoted = false;
+    for (index, &unit) in units.iter().enumerate() {
+        if unit == u16::from(b'"') {
+            quoted = !quoted;
+        } else if !quoted && (unit == u16::from(b' ') || unit == u16::from(b'\t')) {
+            return Some(OsString::from_wide(&units[index + 1..]));
+        }
+    }
+    None
+}
 
 /// Return whether a standard stream refers to a character device, file, or pipe.
 pub(crate) fn has_standard_stream(id: windows_sys::Win32::System::Console::STD_HANDLE) -> bool {

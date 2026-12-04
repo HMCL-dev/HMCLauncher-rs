@@ -95,7 +95,7 @@ impl Config {
         Ok(config)
     }
 
-    /// Append a Java executable to the latest on-disk configuration.
+    /// Prepend a newly selected Java executable to the latest on-disk configuration.
     pub(crate) fn remember_java(path: &Path, executable: &Path) -> io::Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -113,7 +113,7 @@ impl Config {
                 ),
             ));
         }
-        config.user_java.push(executable.to_owned());
+        config.user_java.insert(0, executable.to_owned());
         let mut json = serde_json::to_vec_pretty(&config)?;
         json.push(b'\n');
 
@@ -250,7 +250,7 @@ mod tests {
             Config::remember_java(&path, binary).unwrap();
         }
         let saved = Config::load(&path).unwrap();
-        assert_eq!(saved.user_java, [java, other_java]);
+        assert_eq!(saved.user_java, [other_java, java]);
         assert_eq!(saved.schema, format!("{SCHEMA_PREFIX}1.0.7"));
         assert_eq!(saved.extra["unknown"], serde_json::json!([1, true]));
         for temp in stale {

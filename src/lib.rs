@@ -171,11 +171,8 @@ pub fn run() -> i32 {
             }
         }
     }
-    let mut prompt = if let Some((executable, error)) = saved_java_failure {
+    let mut prompt = if let Some((executable, error)) = saved_java_failure.or(last_failure) {
         JavaPrompt::LaunchFailed(ui::launch_error_message(&executable, error))
-    } else if let Some((executable, error)) = last_failure {
-        ui::show_error(&ui::launch_error_message(&executable, error));
-        return 1;
     } else {
         JavaPrompt::Missing
     };

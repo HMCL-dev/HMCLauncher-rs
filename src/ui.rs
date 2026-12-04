@@ -65,8 +65,8 @@ pub(crate) fn select_java(
     reason: JavaPrompt,
 ) -> Option<PathBuf> {
     let messages = crate::messages::current();
-    let offer_install = !matches!(reason, JavaPrompt::LaunchFailed(_));
-    let url = url.filter(|_| offer_install);
+    #[cfg(unix)]
+    let show_install_hint = !matches!(reason, JavaPrompt::LaunchFailed(_));
     let prompt = match reason {
         JavaPrompt::Missing => (messages.select_java_prompt)(minimum_java_version),
         JavaPrompt::Invalid(error) => (messages.invalid_selected_java)(error, minimum_java_version),
@@ -96,7 +96,7 @@ pub(crate) fn select_java(
             use std::os::unix::ffi::OsStrExt;
 
             let mut prompt = prompt;
-            if offer_install {
+            if show_install_hint {
                 prompt.push('\n');
                 prompt.push_str(messages.java_install_hint);
             }

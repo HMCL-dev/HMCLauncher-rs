@@ -21,24 +21,26 @@ pub(crate) fn raw_command_line_args() -> Option<OsString> {
     command_line_args(units).map(OsString::from_wide)
 }
 
-/// Skip argv[0] and its separators, returning None when no arguments remain.
-/// Leading spaces or tabs produce an empty argv[0], following CRT parsing rules.
+/// Skip argv[0] and its separators using Microsoft's CRT argument parsing rules.
+/// Leading spaces or tabs produce an empty argv[0]; no remaining arguments yields None.
 /// The returned argument tail retains its original quotes and code units.
+/// The input excludes the terminating NUL.
+///
+/// See <https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments>.
 fn command_line_args(units: &[u16]) -> Option<&[u16]> {
     // In argv[0], quotes toggle quoting even after a backslash.
     let mut quoted = false;
-    for (index, &unit) in units.iter().enumerate() {
+    let end = units.iter().position(|&unit| {
         if unit == u16::from(b'"') {
             quoted = !quoted;
-        } else if !quoted && (unit == u16::from(b' ') || unit == u16::from(b'\t')) {
-            let tail = &units[index + 1..];
-            let start = tail
-                .iter()
-                .position(|&unit| unit != u16::from(b' ') && unit != u16::from(b'\t'))?;
-            return Some(&tail[start..]);
         }
-    }
-    None
+        !quoted && (unit == u16::from(b' ') || unit == u16::from(b'\t'))
+    })?;
+    let tail = &units[end..];
+    let start = tail
+        .iter()
+        .position(|&unit| unit != u16::from(b' ') && unit != u16::from(b'\t'))?;
+    Some(&tail[start..])
 }
 
 /// Return whether a standard stream refers to a character device, file, or pipe.

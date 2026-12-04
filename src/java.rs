@@ -215,14 +215,22 @@ impl JavaRuntime {
         };
         #[cfg(windows)]
         {
-            runtime.version =
-                JavaVersion::from_windows_executable(&runtime.executable_path).unwrap_or_default();
             runtime.arch = crate::platform::read_executable_arch(&runtime.executable_path);
+            if let Some(version) = JavaVersion::from_windows_executable(&runtime.executable_path) {
+                runtime.version = version.normalize_legacy();
+                if version.major > 1 {
+                    return runtime;
+                }
+            }
         }
-        if cfg!(unix)
-            && let Some(release) = read_release(&runtime.executable_path)
-        {
-            (runtime.version, runtime.arch) = parse_release(&release);
+        if let Some(release) = read_release(&runtime.executable_path) {
+            let (version, arch) = parse_release(&release);
+            if version.major != 0 {
+                runtime.version = version;
+            }
+            if cfg!(unix) {
+                runtime.arch = arch;
+            }
         }
         runtime
     }
@@ -230,15 +238,24 @@ impl JavaRuntime {
 
 /// Look for the release file in the runtime home or the enclosing legacy JDK.
 fn read_release(executable: &Path) -> Option<String> {
+    let named = |path: &Path, name: &str| {
+        path.file_name().is_some_and(|part| {
+            if cfg!(windows) {
+                part.eq_ignore_ascii_case(name)
+            } else {
+                part == name
+            }
+        })
+    };
     let bin = executable.parent()?;
-    if bin.file_name()? != "bin" {
+    if !named(bin, "bin") {
         return None;
     }
     let home = bin.parent()?;
     std::fs::read_to_string(home.join("release"))
         .ok()
         .or_else(|| {
-            if home.file_name()? == "jre" {
+            if named(home, "jre") {
                 std::fs::read_to_string(home.parent()?.join("release")).ok()
             } else {
                 None

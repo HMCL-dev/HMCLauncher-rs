@@ -154,6 +154,13 @@ pub(crate) fn find_java_in_home(home: &Path, source: JavaSource) -> Option<PathB
 
 /// Resolve a runnable Java executable, excluding the macOS system stub.
 fn resolve_java_executable(executable: PathBuf, source: JavaSource) -> Option<PathBuf> {
+    // Resolve relative paths before Command sets the JVM's working directory.
+    #[cfg(windows)]
+    let executable = if executable.is_relative() {
+        std::path::absolute(executable).ok()?
+    } else {
+        executable
+    };
     #[cfg(unix)]
     let executable = executable.canonicalize().ok()?;
     #[cfg(target_os = "macos")]

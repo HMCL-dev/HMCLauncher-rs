@@ -43,6 +43,16 @@ impl JavaVersion {
         Some(components.into())
     }
 
+    /// Interpret a legacy PE file version such as 1.8.0.412 as Java 8.0.412.
+    #[cfg(windows)]
+    pub(super) fn normalize_legacy(self) -> Self {
+        if self.major == 1 && (1..=8).contains(&self.minor) {
+            [self.minor, self.build, self.revision, 0].into()
+        } else {
+            self
+        }
+    }
+
     /// Read the four-part file version stored in a Windows executable's version resource.
     #[cfg(windows)]
     pub(super) fn from_windows_executable(path: &std::path::Path) -> Option<Self> {

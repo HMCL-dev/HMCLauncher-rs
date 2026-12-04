@@ -14,6 +14,21 @@ pub(crate) struct JavaVersion {
 }
 
 impl JavaVersion {
+    /// Order verified versions highest-first and unverified versions closest-to-verified first.
+    /// Within the same major version, newer minor/build/revision components still win.
+    pub(super) const fn priority_key(
+        self,
+        maximum_verified_major: u16,
+    ) -> (bool, u16, u16, u16, u16) {
+        let verified = self.major <= maximum_verified_major;
+        let major_order = if verified {
+            self.major
+        } else {
+            u16::MAX - self.major
+        };
+        (verified, major_order, self.minor, self.build, self.revision)
+    }
+
     /// Parse the numeric components of a modern or legacy JDK release version.
     pub(super) fn parse(version: &str) -> Option<Self> {
         let version = version.strip_prefix("1.").unwrap_or(version);

@@ -29,36 +29,27 @@ pub(crate) fn find_java_runtimes(
         try_add_java_home(&mut java_runtimes, &java_home, JavaSource::JavaHome);
     }
 
-    let managed_java_dir = arch
-        .hmcl_java_dir()
-        .map(|name| Path::new("java").join(name));
-    if let Some(dir) = &managed_java_dir {
+    if let Some(name) = arch.hmcl_java_dir() {
+        let dir = Path::new("java").join(name);
         search_java_in_dir(
             &mut java_runtimes,
-            &local_home.join(dir),
+            &local_home.join(&dir),
             JavaSource::Managed,
         );
-    }
 
-    if let Some(dir) = managed_java_dir {
-        #[cfg(windows)]
-        let user_home = env_path("APPDATA").map(|path| path.join(".hmcl"));
-        #[cfg(unix)]
         let user_home = env_path("HMCL_USER_HOME")
-            .or_else(|| {
-                if cfg!(target_os = "macos") {
-                    env::home_dir().map(|home| home.join("Library/Application Support/hmcl"))
-                } else {
-                    env_path("XDG_DATA_HOME")
-                        .map(|path| path.join("hmcl"))
-                        .or_else(|| env::home_dir().map(|home| home.join(".local/share/hmcl")))
-                }
-            })
-            .map(|path| workdir.join(path));
+            .filter(|path| !path.to_str().is_some_and(crate::is_java_blank))
+            .or_else(|| cfg_select! {
+                windows => env_path("APPDATA").map(|path| path.join(".hmcl")),
+                target_os = "macos" => env::home_dir().map(|home| home.join("Library/Application Support/hmcl")),
+                unix => env_path("XDG_DATA_HOME")
+                    .map(|path| path.join("hmcl"))
+                    .or_else(|| env::home_dir().map(|home| home.join(".local/share/hmcl"))),
+            });
         if let Some(user_home) = user_home {
             search_java_in_dir(
                 &mut java_runtimes,
-                &user_home.join(dir),
+                &workdir.join(user_home).join(dir),
                 JavaSource::Managed,
             );
         }

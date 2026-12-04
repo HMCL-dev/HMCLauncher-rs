@@ -4,8 +4,8 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SAM_FLAGS, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
-    RegGetValueW, RegOpenKeyExW,
+    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SAM_FLAGS, REG_SZ, RRF_RT_REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegQueryValueExW,
 };
 
 /// Return the raw argument tail so Java can distinguish quoted and unquoted wildcards.
@@ -79,7 +79,7 @@ impl Key {
     }
 }
 
-/// Visit readable `REG_SZ` values in immediate subkeys of the specified HKLM view.
+/// Visit nonempty registry strings, expanding environment variables in `REG_EXPAND_SZ` values.
 pub(crate) fn visit_subkey_strings(
     path: &str,
     value_name: &str,
@@ -121,27 +121,56 @@ pub(crate) fn visit_subkey_strings(
         let Some(child) = Key::open(key.0, &subkey_name, view) else {
             continue;
         };
+        let mut expand = false;
         loop {
             let mut bytes = size_of_val(value.as_slice()) as u32;
+            let mut kind = REG_SZ;
             let status = unsafe {
-                RegGetValueW(
-                    child.0,
-                    ptr::null(),
-                    value_name.as_ptr(),
-                    RRF_RT_REG_SZ,
-                    ptr::null_mut(),
-                    value.as_mut_ptr().cast(),
-                    &mut bytes,
-                )
+                if expand {
+                    RegGetValueW(
+                        child.0,
+                        ptr::null(),
+                        value_name.as_ptr(),
+                        RRF_RT_REG_SZ,
+                        &mut kind,
+                        value.as_mut_ptr().cast(),
+                        &mut bytes,
+                    )
+                } else {
+                    // RegGetValueW can repair a malformed size before returning it.
+                    RegQueryValueExW(
+                        child.0,
+                        value_name.as_ptr(),
+                        ptr::null(),
+                        &mut kind,
+                        value.as_mut_ptr().cast(),
+                        &mut bytes,
+                    )
+                }
             };
-            let units = (bytes as usize).div_ceil(size_of::<u16>());
+            if !matches!(status, ERROR_SUCCESS | ERROR_MORE_DATA)
+                || !bytes.is_multiple_of(size_of::<u16>() as u32)
+            {
+                break;
+            }
+            if !expand && kind == REG_EXPAND_SZ {
+                expand = true;
+                continue;
+            }
+            if kind != REG_SZ {
+                break;
+            }
+            let units = bytes as usize / size_of::<u16>();
             if status == ERROR_MORE_DATA && units > value.len() {
                 value.resize(units, 0);
                 continue;
             }
             if status == ERROR_SUCCESS {
                 let text = &value[..units];
-                visit(OsString::from_wide(text.strip_suffix(&[0]).unwrap_or(text)));
+                let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+                if end != 0 && text[end..].iter().all(|&c| c == 0) {
+                    visit(OsString::from_wide(&text[..end]));
+                }
             }
             break;
         }

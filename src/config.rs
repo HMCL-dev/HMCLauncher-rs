@@ -117,12 +117,20 @@ impl Config {
         let mut json = serde_json::to_vec_pretty(&config)?;
         json.push(b'\n');
 
-        let temp = path.with_added_extension(format!("{}.tmp", std::process::id()));
-        let mut file = File::create_new(&temp)?;
-        let result = file.write_all(&json).and_then(|()| {
-            drop(file);
-            fs::rename(&temp, path)
-        });
+        let pid = std::process::id();
+        let mut temp = path.with_added_extension(format!("{pid}.tmp"));
+        let mut suffix = 0u64;
+        let written = loop {
+            match File::create_new(&temp) {
+                Ok(mut file) => break file.write_all(&json),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    suffix += 1;
+                    temp = path.with_added_extension(format!("{pid}.{suffix}.tmp"));
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let result = written.and_then(|()| fs::rename(&temp, path));
         if result.is_err() {
             let _ = fs::remove_file(temp);
         }
@@ -229,6 +237,14 @@ mod tests {
         assert!(Config::load(&path).unwrap().user_java.is_empty());
         fs::remove_file(path.with_file_name("hmclauncher.json")).unwrap();
         fs::write(&path, original).unwrap();
+        let pid = std::process::id();
+        let stale = [
+            path.with_added_extension(format!("{pid}.tmp")),
+            path.with_added_extension(format!("{pid}.1.tmp")),
+        ];
+        for temp in &stale {
+            fs::write(temp, b"previous save").unwrap();
+        }
         let other_java = Path::new("/new-jdk/bin/java");
         for binary in [java, other_java, java] {
             Config::remember_java(&path, binary).unwrap();
@@ -237,6 +253,10 @@ mod tests {
         assert_eq!(saved.user_java, [java, other_java]);
         assert_eq!(saved.schema, format!("{SCHEMA_PREFIX}1.0.7"));
         assert_eq!(saved.extra["unknown"], serde_json::json!([1, true]));
+        for temp in stale {
+            assert_eq!(fs::read(&temp).unwrap(), b"previous save");
+            fs::remove_file(temp).unwrap();
+        }
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
 
         let newer = format!(r#"{{"$schema":"{SCHEMA_PREFIX}1.1","userJava":["/jdk/bin/java"]}}"#);

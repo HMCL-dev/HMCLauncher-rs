@@ -41,10 +41,9 @@ jobs:
       - name: Setup Rust
         shell: pwsh
         run: rustup toolchain install --profile minimal
-      - name: Test Windows arm64
-        if: matrix.arch == 'arm64'
+      - name: Test Windows
         shell: pwsh
-        run: cargo test --release --locked --target $env:TARGET
+        run: cargo test --release --locked --target $env:TARGET ${{ matrix.cargo_args }}
       - name: Build HMCLauncher
         shell: pwsh
         run: |

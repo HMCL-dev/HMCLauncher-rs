@@ -19,40 +19,44 @@ pub(crate) fn find_java_runtimes(
 ) -> Vec<JavaRuntime> {
     let mut java_runtimes = Vec::new();
 
-    try_add_java_home(
-        &mut java_runtimes,
-        &workdir.join(arch.bundled_jre_dir()),
-        JavaSource::Bundled,
-    );
+    let user_home = env_path("HMCL_USER_HOME")
+        .filter(|path| !path.to_str().is_some_and(crate::is_java_blank))
+        .or_else(|| cfg_select! {
+            windows => env_path("APPDATA").map(|path| path.join(".hmcl")),
+            target_os = "macos" => env::home_dir().map(|home| home.join("Library/Application Support/hmcl")),
+            unix => env_path("XDG_DATA_HOME")
+                .map(|path| path.join("hmcl"))
+                .or_else(|| env::home_dir().map(|home| home.join(".local/share/hmcl"))),
+        })
+        .map(|home| workdir.join(home));
+    let guest_arches: &[Arch] = cfg_select! {
+        windows => &[Arch::X86_64, Arch::X86, Arch::ARM32, Arch::ARM64],
+        target_os = "macos" => &[Arch::X86_64],
+        _ => &[],
+    };
+    let guests = guest_arches
+        .iter()
+        .copied()
+        .filter(|&guest| guest != arch && guest.is_supported());
+    for candidate_arch in std::iter::once(arch).chain(guests) {
+        try_add_java_home(
+            &mut java_runtimes,
+            &workdir.join(candidate_arch.bundled_jre_dir()),
+            JavaSource::Bundled,
+        );
+        if let Some(name) = candidate_arch.hmcl_java_dir() {
+            for home in std::iter::once(local_home).chain(user_home.as_deref()) {
+                search_java_in_dir(
+                    &mut java_runtimes,
+                    &home.join("java").join(name),
+                    JavaSource::Managed,
+                );
+            }
+        }
+    }
 
     if let Some(java_home) = env_path("JAVA_HOME") {
         try_add_java_home(&mut java_runtimes, &java_home, JavaSource::JavaHome);
-    }
-
-    if let Some(name) = arch.hmcl_java_dir() {
-        let dir = Path::new("java").join(name);
-        search_java_in_dir(
-            &mut java_runtimes,
-            &local_home.join(&dir),
-            JavaSource::Managed,
-        );
-
-        let user_home = env_path("HMCL_USER_HOME")
-            .filter(|path| !path.to_str().is_some_and(crate::is_java_blank))
-            .or_else(|| cfg_select! {
-                windows => env_path("APPDATA").map(|path| path.join(".hmcl")),
-                target_os = "macos" => env::home_dir().map(|home| home.join("Library/Application Support/hmcl")),
-                unix => env_path("XDG_DATA_HOME")
-                    .map(|path| path.join("hmcl"))
-                    .or_else(|| env::home_dir().map(|home| home.join(".local/share/hmcl"))),
-            });
-        if let Some(user_home) = user_home {
-            search_java_in_dir(
-                &mut java_runtimes,
-                &workdir.join(user_home).join(dir),
-                JavaSource::Managed,
-            );
-        }
     }
 
     if let Some(path) = env::var_os("PATH") {

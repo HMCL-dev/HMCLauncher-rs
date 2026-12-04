@@ -179,16 +179,17 @@ impl JavaRuntime {
         Ok(())
     }
 
-    /// Rank automatic launch candidates by source, architecture, verification status, and version.
+    /// Prefer user selections, native bundles, and JAVA_HOME, then architecture, bundle, and version.
     pub(crate) fn launch_priority(
         &self,
         native_arch: Arch,
         maximum_verified_version: u16,
         is_arch_supported: impl Fn(Arch) -> bool,
-    ) -> (u8, u8, (bool, u16, u16, u16, u16)) {
+    ) -> (u8, u8, bool, (bool, u16, u16, u16, u16)) {
+        let bundled = self.sources.contains(&JavaSource::Bundled);
         let source = if self.sources.contains(&JavaSource::User) {
             3
-        } else if self.sources.contains(&JavaSource::Bundled) {
+        } else if bundled && self.arch == Some(native_arch) {
             2
         } else if self.sources.contains(&JavaSource::JavaHome) {
             1
@@ -203,6 +204,7 @@ impl JavaRuntime {
         (
             source,
             architecture,
+            source == 0 && bundled,
             self.version.priority_key(maximum_verified_version),
         )
     }
@@ -309,16 +311,17 @@ mod tests {
         }
     }
 
-    /// Source outranks architecture, and only supported 64-bit alternatives are preferred.
+    /// Native automatic candidates outrank guest bundles, which win within their architecture.
     #[test]
     fn ranks_java_candidates_on_arm64() {
         use Arch::{ARM64, RISCV64, X86, X86_64};
         use JavaSource::{Bundled, JavaHome, Path};
 
         let candidates = [
-            ([Path, JavaHome, Bundled].into(), None, 17),
+            ([Path, JavaHome, Bundled].into(), Some(ARM64), 17),
             ([Path, JavaHome].into(), Some(X86), 17),
             ([Path].into(), Some(ARM64), 17),
+            ([Bundled].into(), Some(X86_64), 8),
             ([Path].into(), Some(X86_64), 17),
             ([Path].into(), Some(RISCV64), 25),
             ([Path].into(), None, 21),
@@ -338,8 +341,8 @@ mod tests {
         let priorities = candidates
             .each_ref()
             .map(|jre| jre.launch_priority(ARM64, u16::MAX, |arch| arch == RISCV64));
-        assert!(priorities[3] < priorities[4]);
-        assert_eq!(priorities[4].1, 1);
+        assert!(priorities[3] < priorities[5]);
+        assert_eq!(priorities[5].1, 1);
     }
 
     /// Verified versions outrank unverified ones, and unverified majors prefer the closest version.

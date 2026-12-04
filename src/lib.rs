@@ -61,7 +61,7 @@ pub fn run() -> i32 {
             return 1;
         }
     };
-    let (Some(workdir), Some(file_name)) = (self_path.parent(), self_path.file_name()) else {
+    let Some(workdir) = self_path.parent() else {
         log!("Invalid executable path: {}", self_path.display());
         ui::show_error(messages::current().self_path_error);
         return 1;
@@ -89,7 +89,7 @@ pub fn run() -> i32 {
     if let Some(raw) = &jvm_options {
         log!("JVM Options: {}", raw.display());
     }
-    let Some(options) = JavaOptions::new(workdir, Path::new(file_name), jvm_options) else {
+    let Some(options) = JavaOptions::new(workdir, &self_path, jvm_options) else {
         ui::show_error(messages::current().invalid_jvm_options);
         return 1;
     };

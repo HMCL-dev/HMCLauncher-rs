@@ -19,8 +19,7 @@ CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "HMCL.manifest"
 // remains consistent on all systems.
 IDI_HMCL                ICON                    "HMCL.ico"
 
-#if HMCL_WINXP
-// Dialog and control IDs used by the XP dialog procedure in src/ui.rs.
+// Dialog and control IDs used by the classic dialog procedure in src/ui.rs.
 #define IDD_JAVA     110
 #define IDC_PROMPT   111
 #define IDC_DOWNLOAD 112
@@ -34,7 +33,6 @@ BEGIN
     PUSHBUTTON "", IDC_DOWNLOAD, 8, 81, 254, 29, BS_MULTILINE
     EDITTEXT IDC_PROMPT, 8, 8, 254, 44, ES_MULTILINE | ES_READONLY | WS_VSCROLL
 END
-#endif
 
 /////////////////////////////////////////////////////////////////////////////
 //

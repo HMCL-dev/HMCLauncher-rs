@@ -67,8 +67,7 @@ fn main() {
     let out_dir =
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is not set by Cargo"));
     std::fs::write(out_dir.join("hmcl_version.h"), format!(
-        "#define PROJECT_VERSION_STRING \"{display_version}\"\n#define PROJECT_VERSION_NUMERIC {major},{minor},{patch},{revision}\n#define HMCL_WINXP {}\n",
-        u8::from(winxp)
+        "#define PROJECT_VERSION_STRING \"{display_version}\"\n#define PROJECT_VERSION_NUMERIC {major},{minor},{patch},{revision}\n"
     )).expect("Failed to write hmcl_version.h");
     if cfg!(all(windows, target_env = "msvc")) && target == "i686-win7-windows-gnu" {
         compile_mingw_resources(&target, &out_dir);

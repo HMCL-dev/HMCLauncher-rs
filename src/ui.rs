@@ -230,16 +230,7 @@ fn task_dialog(text: &str, actions: &[&str]) -> Option<usize> {
         return classic_dialog(text, actions);
     }
 
-    match modern_task_dialog(text, actions) {
-        Ok(selection) => selection,
-        #[cfg(hmcl_winxp)]
-        Err(()) => classic_dialog(text, actions),
-        #[cfg(not(hmcl_winxp))]
-        Err(()) => {
-            eprintln!("{text}");
-            None
-        }
-    }
+    modern_task_dialog(text, actions).unwrap_or_else(|()| classic_dialog(text, actions))
 }
 
 /// Check the delay-loaded Common Controls exports before entering the modern dialog path.
@@ -307,7 +298,10 @@ fn modern_task_dialog(text: &str, actions: &[&str]) -> Result<Option<usize>, ()>
     let to_wide = |s: &str| crate::win32::wide_null(s.as_ref());
     let mut lines = text.splitn(2, '\n');
     let heading = lines.next().and_then(to_wide).ok_or(())?;
-    let body = lines.next().and_then(to_wide);
+    let body = lines
+        .next()
+        .map(|line| to_wide(line).ok_or(()))
+        .transpose()?;
     let labels = actions
         .iter()
         .map(|s| to_wide(s))
@@ -371,8 +365,8 @@ fn modern_task_dialog(text: &str, actions: &[&str]) -> Result<Option<usize>, ()>
         .position(|button| button.nButtonID == selected))
 }
 
-/// Use the classic Windows dialogs available on XP.
-#[cfg(hmcl_winxp)]
+/// Show an error or a Java selection prompt using classic Windows dialogs.
+#[cfg(windows)]
 fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     use std::ptr;
     use windows_sys::Win32::Foundation::HWND;
@@ -429,45 +423,47 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
         1
     }
 
-    let wide = |s: &str| crate::win32::wide_null(s.replace('\n', "\r\n").as_ref());
-    let prompt = wide(text)?;
-    let Some(select) = actions.first() else {
-        if unsafe {
-            MessageBoxW(
+    let wide = |s: &str| -> Vec<u16> {
+        s.replace('\0', "\u{fffd}")
+            .replace('\n', "\r\n")
+            .encode_utf16()
+            .chain([0])
+            .collect()
+    };
+    if let Some(select) = actions.first() {
+        let labels = Labels {
+            prompt: wide(text),
+            select: wide(select),
+            download: actions.get(1).map(|s| wide(s)),
+        };
+        let result = unsafe {
+            DialogBoxParamW(
+                GetModuleHandleW(ptr::null()),
+                IDD_JAVA as _,
                 ptr::null_mut(),
-                prompt.as_ptr(),
-                w!("Hello Minecraft! Launcher"),
-                MB_ICONERROR,
+                Some(dialog_proc),
+                (&raw const labels) as isize,
             )
-        } == 0
-        {
-            eprintln!("{text}");
+        };
+        match result as i32 {
+            IDOK => return Some(0),
+            IDC_DOWNLOAD => return Some(1),
+            -1 => {}
+            _ => return None,
         }
-        return None;
-    };
-    let labels = Labels {
-        prompt,
-        select: wide(select)?,
-        download: actions.get(1).and_then(|s| wide(s)),
-    };
-    let result = unsafe {
-        DialogBoxParamW(
-            GetModuleHandleW(ptr::null()),
-            IDD_JAVA as _,
-            ptr::null_mut(),
-            Some(dialog_proc),
-            (&raw const labels) as isize,
-        )
-    };
-    match result as i32 {
-        IDOK => Some(0),
-        IDC_DOWNLOAD => Some(1),
-        -1 => {
-            eprintln!("{text}");
-            None
-        }
-        _ => None,
     }
+    if unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            wide(text).as_ptr(),
+            w!("Hello Minecraft! Launcher"),
+            MB_ICONERROR,
+        )
+    } == 0
+    {
+        eprintln!("{text}");
+    }
+    None
 }
 
 /// Ask the Windows shell to open a URL in its registered handler.

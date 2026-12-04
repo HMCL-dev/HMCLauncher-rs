@@ -111,7 +111,9 @@ pub fn run() -> i32 {
         );
     }
 
-    if let Some(home) = env_path("HMCL_JAVA_HOME") {
+    if let Some(home) =
+        env_path("HMCL_JAVA_HOME").filter(|path| !path.to_str().is_some_and(is_java_blank))
+    {
         log!("HMCL_JAVA_HOME: {}", home.display());
         let Some(executable) = find_java_in_home(&home, JavaSource::JavaHome) else {
             ui::show_error(messages::current().invalid_java_home);

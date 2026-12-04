@@ -394,5 +394,6 @@ mod tests {
         let (version, arch) = parse_release("JAVA_VERSION=\"17.0.bad\"\nOS_ARCH=\"aarch64\"");
         assert_eq!(version, JavaVersion::default());
         assert_eq!(arch, Some(Arch::ARM64));
+        assert_eq!(parse_release("OS_ARCH=\"aarch32\"").1, Some(Arch::ARM32));
     }
 }

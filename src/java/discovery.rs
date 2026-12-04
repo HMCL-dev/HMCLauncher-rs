@@ -66,11 +66,9 @@ pub(crate) fn find_java_runtimes(
     #[cfg(windows)]
     search_installed_java(&mut java_runtimes, arch);
     #[cfg(target_os = "linux")]
-    search_java_in_dir(
-        &mut java_runtimes,
-        Path::new("/usr/lib/jvm"),
-        JavaSource::System,
-    );
+    for dir in ["/usr/lib/jvm", "/usr/lib64/jvm"] {
+        search_java_in_dir(&mut java_runtimes, Path::new(dir), JavaSource::System);
+    }
     #[cfg(target_os = "freebsd")]
     if let Ok(entries) = fs::read_dir("/usr/local") {
         for entry in entries.flatten() {

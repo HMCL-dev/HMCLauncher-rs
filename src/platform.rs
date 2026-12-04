@@ -78,7 +78,7 @@ impl Arch {
         match arch {
             "x86" | "i386" | "i486" | "i586" | "i686" => Some(Self::X86),
             "x86_64" | "amd64" | "x64" => Some(Self::X86_64),
-            "arm" | "arm32" | "armhf" | "armv6l" | "armv7l" => Some(Self::ARM32),
+            "arm" | "arm32" | "aarch32" | "armhf" | "armv6l" | "armv7l" => Some(Self::ARM32),
             "aarch64" | "arm64" => Some(Self::ARM64),
             "riscv64" => Some(Self::RISCV64),
             "loongarch64" => Some(Self::LOONGARCH64),

@@ -2,6 +2,10 @@ use std::path::{Path, PathBuf};
 
 use crate::java::{JavaSelectionError, LaunchError};
 
+/// The launcher icon resource in resources/HMCL.rc.
+#[cfg(windows)]
+const IDI_HMCL: u16 = 107;
+
 /// Format the launch failure with the executable path.
 pub(crate) fn launch_error_message(executable: &Path, error: LaunchError) -> String {
     let messages = crate::messages::current();
@@ -279,8 +283,6 @@ fn modern_task_dialog(text: &str, actions: &[&str]) -> Result<Option<usize>, ()>
     use windows_sys::core::w;
 
     const ACTION_ID: i32 = 100;
-    // Icon resource ID in resources/HMCL.rc.
-    const IDI_HMCL: u16 = 107;
 
     /// Set the caption and taskbar icons when the dialog window is created.
     unsafe extern "system" fn set_window_icons(
@@ -385,8 +387,6 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     };
     use windows_sys::core::w;
 
-    /// The launcher icon resource in resources/HMCL.rc.
-    const IDI_HMCL: usize = 107;
     // Dialog and control IDs in resources/HMCL.rc.
     const IDD_JAVA: usize = 110;
     const IDC_PROMPT: i32 = 111;

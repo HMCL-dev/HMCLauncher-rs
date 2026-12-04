@@ -186,7 +186,9 @@ impl JavaRuntime {
         maximum_verified_version: u16,
         is_arch_supported: impl Fn(Arch) -> bool,
     ) -> (u8, u8, (bool, u16, u16, u16, u16)) {
-        let source = if self.sources.contains(&JavaSource::Bundled) {
+        let source = if self.sources.contains(&JavaSource::User) {
+            3
+        } else if self.sources.contains(&JavaSource::Bundled) {
             2
         } else if self.sources.contains(&JavaSource::JavaHome) {
             1
@@ -344,11 +346,12 @@ mod tests {
     #[test]
     fn deprioritizes_versions_above_maximum_verified_version() {
         use Arch::{X86, X86_64};
-        use JavaSource::{Bundled, JavaHome, Path};
+        use JavaSource::{Bundled, JavaHome, Path, User};
 
         let candidates = [
-            ([Bundled].into(), Some(X86), [28, 0, 0, 0]),
-            ([JavaHome].into(), Some(X86), [28, 0, 0, 0]),
+            ([Path, User].into(), Some(X86_64), [17, 0, 0, 0]),
+            ([Bundled].into(), Some(X86_64), [21, 0, 0, 0]),
+            ([JavaHome].into(), Some(X86_64), [25, 0, 0, 0]),
             ([Path].into(), Some(X86_64), [25, 0, 2, 0]),
             ([Path].into(), Some(X86_64), [25, 0, 1, 0]),
             ([Path].into(), Some(X86_64), [21, 0, 5, 0]),

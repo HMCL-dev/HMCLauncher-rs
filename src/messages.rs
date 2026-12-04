@@ -13,7 +13,7 @@ pub(crate) struct Messages {
     /// Shown with the system error if Java could not start.
     pub(crate) java_start_error: &'static str,
     /// Shown with the exit code if Java terminates during HMCL startup.
-    pub(crate) java_early_exit: fn(u32) -> String,
+    pub(crate) java_early_exit: fn(&str) -> String,
     /// Shown when the JVM options cannot be split into arguments.
     pub(crate) invalid_jvm_options: &'static str,
     /// Shown when no compatible Java was found.

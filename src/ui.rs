@@ -7,7 +7,14 @@ pub(crate) fn launch_error_message(executable: &Path, error: LaunchError) -> Str
     let messages = crate::messages::current();
     let reason = match error {
         LaunchError::Start(error) => format!("{}\n{error}", messages.java_start_error),
-        LaunchError::EarlyExit(code) => (messages.java_early_exit)(code),
+        LaunchError::EarlyExit(code) => {
+            let code = if code >= 0x8000_0000 {
+                format!("{code} (0x{code:08X})")
+            } else {
+                code.to_string()
+            };
+            (messages.java_early_exit)(&code)
+        }
     };
     format!("{reason}\n{}", executable.display())
 }

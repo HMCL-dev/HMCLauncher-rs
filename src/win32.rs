@@ -2,10 +2,10 @@
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::ptr;
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
-    RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
+    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SAM_FLAGS, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
+    RegGetValueW, RegOpenKeyExW,
 };
 
 /// Return the raw argument tail so Java can distinguish quoted and unquoted wildcards.
@@ -70,8 +70,22 @@ impl Drop for Key {
     }
 }
 
-/// Visit readable `REG_SZ` values with the given name in immediate subkeys of the 64-bit HKLM view.
-pub(crate) fn visit_subkey_strings(path: &str, value_name: &str, mut visit: impl FnMut(OsString)) {
+impl Key {
+    /// Open a NUL-terminated subkey name in the requested registry view.
+    fn open(parent: HKEY, name: &[u16], view: REG_SAM_FLAGS) -> Option<Self> {
+        let mut key = ptr::null_mut();
+        let status = unsafe { RegOpenKeyExW(parent, name.as_ptr(), 0, KEY_READ | view, &mut key) };
+        (status == ERROR_SUCCESS).then(|| Self(key))
+    }
+}
+
+/// Visit readable `REG_SZ` values in immediate subkeys of the specified HKLM view.
+pub(crate) fn visit_subkey_strings(
+    path: &str,
+    value_name: &str,
+    view: REG_SAM_FLAGS,
+    mut visit: impl FnMut(OsString),
+) {
     let Some(path) = wide_null(OsStr::new(path)) else {
         return;
     };
@@ -79,47 +93,16 @@ pub(crate) fn visit_subkey_strings(path: &str, value_name: &str, mut visit: impl
         return;
     };
 
-    let mut key: HKEY = ptr::null_mut();
-    if unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            path.as_ptr(),
-            0,
-            KEY_WOW64_64KEY | KEY_READ,
-            &mut key,
-        )
-    } != ERROR_SUCCESS
-    {
+    let Some(key) = Key::open(HKEY_LOCAL_MACHINE, &path, view) else {
         return;
-    }
-    let key = Key(key);
-    let mut sub_keys = 0u32;
-    let result_code = unsafe {
-        RegQueryInfoKeyW(
-            key.0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null(),
-            &mut sub_keys,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
     };
-    if result_code != ERROR_SUCCESS {
-        return;
-    }
 
     const MAX_KEY_LENGTH: usize = 256;
     let mut subkey_name = [0u16; MAX_KEY_LENGTH];
-    let mut value = [0u16; 260];
+    let mut value = vec![0u16; 260];
 
-    for index in 0..sub_keys {
-        let mut name_len = (MAX_KEY_LENGTH - 1) as u32;
+    for index in 0.. {
+        let mut name_len = subkey_name.len() as u32;
         let enum_result = unsafe {
             RegEnumKeyExW(
                 key.0,
@@ -133,32 +116,35 @@ pub(crate) fn visit_subkey_strings(path: &str, value_name: &str, mut visit: impl
             )
         };
         if enum_result != ERROR_SUCCESS {
-            continue;
+            break;
         }
-        subkey_name[name_len as usize] = 0;
-
-        let mut value_len = (value.len() * size_of::<u16>()) as u32;
-        let get_result = unsafe {
-            RegGetValueW(
-                key.0,
-                subkey_name.as_ptr(),
-                value_name.as_ptr(),
-                RRF_RT_REG_SZ,
-                ptr::null_mut(),
-                value.as_mut_ptr().cast(),
-                &mut value_len,
-            )
+        let Some(child) = Key::open(key.0, &subkey_name, view) else {
+            continue;
         };
-        if get_result != ERROR_SUCCESS {
-            continue;
+        loop {
+            let mut bytes = size_of_val(value.as_slice()) as u32;
+            let status = unsafe {
+                RegGetValueW(
+                    child.0,
+                    ptr::null(),
+                    value_name.as_ptr(),
+                    RRF_RT_REG_SZ,
+                    ptr::null_mut(),
+                    value.as_mut_ptr().cast(),
+                    &mut bytes,
+                )
+            };
+            let units = (bytes as usize).div_ceil(size_of::<u16>());
+            if status == ERROR_MORE_DATA && units > value.len() {
+                value.resize(units, 0);
+                continue;
+            }
+            if status == ERROR_SUCCESS {
+                let text = &value[..units];
+                visit(OsString::from_wide(text.strip_suffix(&[0]).unwrap_or(text)));
+            }
+            break;
         }
-
-        let mut units = (value_len as usize) / size_of::<u16>();
-        if units > 0 && value[units - 1] == 0 {
-            units -= 1;
-        }
-
-        visit(OsString::from_wide(&value[..units]));
     }
 }
 

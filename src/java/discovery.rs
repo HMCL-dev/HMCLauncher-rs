@@ -264,6 +264,7 @@ fn search_java_in_path(result: &mut JavaCandidates, path: &OsStr) {
 #[cfg(windows)]
 fn search_installed_java(result: &mut JavaCandidates, arch: Arch) {
     use crate::win32::visit_subkey_strings;
+    use windows_sys::Win32::System::Registry::{KEY_WOW64_32KEY, KEY_WOW64_64KEY};
 
     const VENDORS: [&str; 7] = [
         "Java",
@@ -275,21 +276,36 @@ fn search_installed_java(result: &mut JavaCandidates, arch: Arch) {
         "Semeru",
     ];
 
-    let program_files = match arch {
-        Arch::X86 => env_path("ProgramFiles"),
-        Arch::X86_64 | Arch::ARM64 => env_path("ProgramW6432"),
-        _ => None,
-    };
-    if let Some(program_files) = program_files {
+    let mut scanned = Vec::new();
+    for program_files in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"]
+        .into_iter()
+        .filter_map(env_path)
+    {
+        if scanned.contains(&program_files) {
+            continue;
+        }
         for vendor in VENDORS {
             search_java_in_dir(result, &program_files.join(vendor), JavaSource::System);
         }
+        scanned.push(program_files);
     }
 
-    for key in ["SOFTWARE\\JavaSoft\\JDK", "SOFTWARE\\JavaSoft\\JRE"] {
-        visit_subkey_strings(key, "JavaHome", |home| {
-            try_add_java_home(result, Path::new(&home), JavaSource::System);
-        });
+    let views: &[u32] = if arch.is_64_bit() {
+        &[KEY_WOW64_64KEY, KEY_WOW64_32KEY]
+    } else {
+        &[0]
+    };
+    for &view in views {
+        for key in [
+            r"SOFTWARE\JavaSoft\JDK",
+            r"SOFTWARE\JavaSoft\JRE",
+            r"SOFTWARE\JavaSoft\Java Development Kit",
+            r"SOFTWARE\JavaSoft\Java Runtime Environment",
+        ] {
+            visit_subkey_strings(key, "JavaHome", view, |home| {
+                try_add_java_home(result, Path::new(&home), JavaSource::System);
+            });
+        }
     }
 }
 

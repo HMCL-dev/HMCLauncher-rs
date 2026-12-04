@@ -18,13 +18,24 @@ pub(crate) fn raw_command_line_args() -> Option<OsString> {
         let command_line = GetCommandLineW();
         std::slice::from_raw_parts(command_line, lstrlenW(command_line) as usize)
     };
+    command_line_args(units).map(OsString::from_wide)
+}
+
+/// Skip argv[0] and its separators, returning None when no arguments remain.
+/// Leading spaces or tabs produce an empty argv[0], following CRT parsing rules.
+/// The returned argument tail retains its original quotes and code units.
+fn command_line_args(units: &[u16]) -> Option<&[u16]> {
     // In argv[0], quotes toggle quoting even after a backslash.
     let mut quoted = false;
     for (index, &unit) in units.iter().enumerate() {
         if unit == u16::from(b'"') {
             quoted = !quoted;
         } else if !quoted && (unit == u16::from(b' ') || unit == u16::from(b'\t')) {
-            return Some(OsString::from_wide(&units[index + 1..]));
+            let tail = &units[index + 1..];
+            let start = tail
+                .iter()
+                .position(|&unit| unit != u16::from(b' ') && unit != u16::from(b'\t'))?;
+            return Some(&tail[start..]);
         }
     }
     None
@@ -180,6 +191,62 @@ pub(crate) fn visit_subkey_strings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Separators alone add no argument, while an explicitly quoted empty argument survives.
+    #[test]
+    fn extracts_raw_argument_tail() {
+        for (command, expected) in [
+            ("", None),
+            ("HMCL.exe", None),
+            ("HMCL.exe \t ", None),
+            (" \t ", None),
+            ("HMCL.exe \t --foo", Some("--foo")),
+            ("HMCL.exe \"\"", Some("\"\"")),
+            (" \t\"HMCL.exe\" --foo", Some("\"HMCL.exe\" --foo")),
+            (
+                r#""C:\Program Files\HMCL.exe" *.txt "*.txt" "a b"  "#,
+                Some(r#"*.txt "*.txt" "a b"  "#),
+            ),
+        ] {
+            let units: Vec<_> = command.encode_utf16().collect();
+            let expected = expected.map(|tail| tail.encode_utf16().collect::<Vec<_>>());
+            assert_eq!(
+                command_line_args(&units),
+                expected.as_deref(),
+                "{command:?}"
+            );
+        }
+    }
+
+    /// Only unquoted spaces and tabs end argv[0]; backslashes do not escape its quotes.
+    #[test]
+    fn follows_crt_program_name_boundaries() {
+        for (command, expected) in [
+            (r#"C:\Program" Files"\HMCL.exe --foo"#, Some("--foo")),
+            (r#""C:\odd\" --foo"#, Some("--foo")),
+            (r#"""HMCL.exe"" --foo"#, Some("--foo")),
+            (r#""HMCL.exe --foo"#, None),
+            (r#""" --foo"#, Some("--foo")),
+            ("HMCL\n.exe --foo", Some("--foo")),
+            ("HMCL.exe \n--foo", Some("\n--foo")),
+            ("HMCL.exe \r--foo", Some("\r--foo")),
+        ] {
+            let units: Vec<_> = command.encode_utf16().collect();
+            let expected = expected.map(|tail| tail.encode_utf16().collect::<Vec<_>>());
+            assert_eq!(
+                command_line_args(&units),
+                expected.as_deref(),
+                "{command:?}"
+            );
+        }
+    }
+
+    /// Forward raw argument code units, including unpaired UTF-16 surrogates.
+    #[test]
+    fn preserves_raw_argument_code_units() {
+        let units = [b'x' as u16, b' ' as u16, 0xD800, b' ' as u16];
+        assert_eq!(command_line_args(&units), Some(&units[2..]));
+    }
 
     /// Win32 arguments retain unpaired surrogates and end in NUL.
     #[test]

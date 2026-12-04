@@ -469,21 +469,37 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
 /// Ask the Windows shell to open a URL in its registered handler.
 #[cfg(windows)]
 fn open_url(url: &str) {
+    use crate::debug::log;
     use std::ptr;
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW;
 
-    let Some(url) = crate::win32::wide_null(url.as_ref()) else {
+    let Some(wide_url) = crate::win32::wide_null(url.as_ref()) else {
+        log!("Cannot open URL containing a NUL character: {url:?}");
         return;
     };
-    unsafe {
+    let flags = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32;
+    let hr = unsafe { CoInitializeEx(ptr::null(), flags) };
+    if hr < 0 {
+        log!("Could not initialize STA COM for {url}: HRESULT {hr:#010X}");
+    }
+    let result = unsafe {
         ShellExecuteW(
             ptr::null_mut(),
             ptr::null(),
-            url.as_ptr(),
+            wide_url.as_ptr(),
             ptr::null(),
             ptr::null(),
             SW_SHOW,
-        );
+        ) as isize
+    };
+    if hr >= 0 {
+        unsafe { CoUninitialize() };
+    }
+    if result <= 32 {
+        log!("Could not open {url}: ShellExecuteW returned {result}");
     }
 }

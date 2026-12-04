@@ -109,6 +109,9 @@ pub(crate) fn find_java_runtimes(
         }
     }
     java_runtimes
+        .into_iter()
+        .map(|(_, runtime)| runtime)
+        .collect()
 }
 
 /// Check a selected Java executable against the host architecture and required Java version.
@@ -171,26 +174,32 @@ fn resolve_java_executable(executable: PathBuf, source: JavaSource) -> Option<Pa
 }
 
 /// Record the first executable found in this Java home.
-fn try_add_java_home(runtimes: &mut Vec<JavaRuntime>, home: &Path, source: JavaSource) {
+fn try_add_java_home(runtimes: &mut JavaCandidates, home: &Path, source: JavaSource) {
     if let Some(executable) = find_java_in_home(home, source) {
         add_java(runtimes, executable, source);
     }
 }
 
-/// Record every source for a resolved executable and read its metadata only once.
-fn add_java(runtimes: &mut Vec<JavaRuntime>, executable: PathBuf, source: JavaSource) {
-    if let Some(runtime) = runtimes
-        .iter_mut()
-        .find(|item| item.executable_path == executable)
-    {
+/// Resolved paths paired with their runtimes in discovery order.
+type JavaCandidates = Vec<(PathBuf, JavaRuntime)>;
+
+/// Merge sources while retaining the first path for display and launch.
+fn add_java(candidates: &mut JavaCandidates, executable: PathBuf, source: JavaSource) {
+    #[cfg(windows)]
+    let key = executable
+        .canonicalize()
+        .unwrap_or_else(|_| executable.as_os_str().to_ascii_lowercase().into());
+    #[cfg(unix)]
+    let key = executable.clone();
+    if let Some((_, runtime)) = candidates.iter_mut().find(|(path, _)| *path == key) {
         runtime.sources.insert(source);
     } else {
-        runtimes.push(JavaRuntime::from_executable(executable, source));
+        candidates.push((key, JavaRuntime::from_executable(executable, source)));
     }
 }
 
 /// Search one directory for subdirectories that look like Java homes.
-fn search_java_in_dir(result: &mut Vec<JavaRuntime>, basedir: &Path, source: JavaSource) {
+fn search_java_in_dir(result: &mut JavaCandidates, basedir: &Path, source: JavaSource) {
     if let Ok(entries) = fs::read_dir(basedir) {
         for entry in entries.flatten() {
             try_add_java_home(result, &entry.path(), source);
@@ -217,21 +226,19 @@ fn trim_path_entry(entry: &OsStr) -> &Path {
 fn path_entry_executable(entry: &Path) -> Option<PathBuf> {
     cfg_select! {
         windows => {
-            const ORACLE_JAVA: &[u8] = b"\\Common Files\\Oracle\\Java\\";
             let directory = trim_path_entry(entry.as_os_str());
             if directory.as_os_str().is_empty() {
                 return None;
             }
-            let executable = directory.join(JAVA_EXECUTABLE_NAME);
-            if executable
-                .as_os_str()
-                .as_encoded_bytes()
-                .windows(ORACLE_JAVA.len())
-                .any(|part| part == ORACLE_JAVA)
-            {
+            if directory.ancestors().any(|ancestor| {
+                let mut parts = ancestor.iter().rev();
+                ["Java", "Oracle", "Common Files"].iter().all(|name| {
+                    parts.next().is_some_and(|part| part.eq_ignore_ascii_case(name))
+                })
+            }) {
                 return None;
             }
-            Some(executable)
+            Some(directory.join(JAVA_EXECUTABLE_NAME))
         }
         unix => {
             if entry.as_os_str().is_empty() {
@@ -243,7 +250,7 @@ fn path_entry_executable(entry: &Path) -> Option<PathBuf> {
 }
 
 /// Probe PATH in order, skipping empty entries and Oracle's shared shim on Windows.
-fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr) {
+fn search_java_in_path(result: &mut JavaCandidates, path: &OsStr) {
     for entry in env::split_paths(path) {
         if let Some(executable) = path_entry_executable(&entry)
             .and_then(|path| resolve_java_executable(path, JavaSource::Path))
@@ -255,7 +262,7 @@ fn search_java_in_path(result: &mut Vec<JavaRuntime>, path: &OsStr) {
 
 /// Search vendor directories under Program Files and the machine-wide JavaSoft registry keys.
 #[cfg(windows)]
-fn search_installed_java(result: &mut Vec<JavaRuntime>, arch: Arch) {
+fn search_installed_java(result: &mut JavaCandidates, arch: Arch) {
     use crate::win32::visit_subkey_strings;
 
     const VENDORS: [&str; 7] = [
@@ -335,7 +342,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
 
         assert_eq!(found.len(), 2);
-        for runtime in found {
+        for (_, runtime) in found {
             assert_eq!(runtime.version.to_string(), "21.0.0.0");
             assert_eq!(runtime.arch, Some(Arch::ARM64));
         }
@@ -382,33 +389,35 @@ mod tests {
             validate_user_java(&home, 21),
             Err(JavaSelectionError::InvalidExecutable)
         );
-        let mut found = Vec::new();
+        let mut candidates = Vec::new();
         let path = env::join_paths([blocked, shim]).unwrap();
-        search_java_in_path(&mut found, &path);
-        try_add_java_home(&mut found, &home, JavaSource::JavaHome);
+        search_java_in_path(&mut candidates, &path);
+        try_add_java_home(&mut candidates, &home, JavaSource::JavaHome);
         let expected_path = java.canonicalize().unwrap();
 
-        assert_eq!(found.len(), 1);
+        assert_eq!(candidates.len(), 1);
+        let (_, runtime) = &mut candidates[0];
         assert_eq!(
-            found[0].sources,
+            runtime.sources,
             [JavaSource::Path, JavaSource::JavaHome].into()
         );
-        assert_eq!(found[0].executable_path, expected_path);
-        assert_eq!(found[0].version.to_string(), "21.0.7.0");
-        assert_eq!(found[0].check_compatibility(21), Ok(()));
-        found[0].arch = None;
+        assert_eq!(runtime.executable_path, expected_path);
+        assert_eq!(runtime.version.to_string(), "21.0.7.0");
+        assert_eq!(runtime.check_compatibility(21), Ok(()));
+        runtime.arch = None;
         assert_eq!(
-            found[0].check_compatibility(21),
+            runtime.check_compatibility(21),
             Err(JavaSelectionError::UnknownArch)
         );
-        add_java(&mut found, expected_path, JavaSource::User);
-        assert_eq!(found.len(), 1);
+        add_java(&mut candidates, expected_path, JavaSource::User);
+        assert_eq!(candidates.len(), 1);
+        let (_, runtime) = &candidates[0];
         assert_eq!(
-            found[0].sources,
+            runtime.sources,
             [JavaSource::Path, JavaSource::JavaHome, JavaSource::User].into()
         );
         assert_eq!(
-            found[0].check_compatibility(21),
+            runtime.check_compatibility(21),
             Err(JavaSelectionError::UnknownArch)
         );
         assert!(!bin.join("java.started").exists());

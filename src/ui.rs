@@ -379,11 +379,14 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DialogBoxParamW, EndDialog, GetDlgItem, IDCANCEL, IDOK, MB_ICONERROR, MessageBoxW, SW_HIDE,
-        SetDlgItemTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_INITDIALOG,
+        BN_CLICKED, DialogBoxParamW, EndDialog, GetDlgItem, ICON_BIG, ICON_SMALL, IDCANCEL, IDOK,
+        LoadIconW, MB_ICONERROR, MessageBoxW, SW_HIDE, SendMessageW, SetDlgItemTextW, ShowWindow,
+        WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WM_SETICON,
     };
     use windows_sys::core::w;
 
+    /// The launcher icon resource in resources/HMCL.rc.
+    const IDI_HMCL: usize = 107;
     // Dialog and control IDs in resources/HMCL.rc.
     const IDD_JAVA: usize = 110;
     const IDC_PROMPT: i32 = 111;
@@ -406,6 +409,13 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
                 // DialogBoxParamW keeps the caller's labels alive throughout this modal call.
                 let labels = unsafe { &*(lparam as *const Labels) };
                 unsafe {
+                    // LoadIconW returns a shared icon that does not need to be destroyed.
+                    let icon = LoadIconW(GetModuleHandleW(ptr::null()), IDI_HMCL as _);
+                    if !icon.is_null() {
+                        for kind in [ICON_SMALL, ICON_BIG] {
+                            SendMessageW(hwnd, WM_SETICON, kind as usize, icon as isize);
+                        }
+                    }
                     SetDlgItemTextW(hwnd, IDC_PROMPT, labels.prompt.as_ptr());
                     SetDlgItemTextW(hwnd, IDOK, labels.select.as_ptr());
                     if let Some(download) = &labels.download {
@@ -417,7 +427,8 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
             }
             WM_COMMAND => {
                 let id = (wparam as u16) as i32;
-                if !matches!(id, IDOK | IDC_DOWNLOAD | IDCANCEL) {
+                let notification = ((wparam >> 16) as u16) as u32;
+                if notification != BN_CLICKED || !matches!(id, IDOK | IDC_DOWNLOAD | IDCANCEL) {
                     return 0;
                 }
                 unsafe { EndDialog(hwnd, id as isize) };
@@ -432,6 +443,7 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
 
     let wide = |s: &str| -> Vec<u16> {
         s.replace('\0', "\u{fffd}")
+            .replace("\r\n", "\n")
             .replace('\n', "\r\n")
             .encode_utf16()
             .chain([0])

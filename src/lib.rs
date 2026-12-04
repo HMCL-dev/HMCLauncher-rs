@@ -155,8 +155,7 @@ pub fn run() -> i32 {
             Arch::is_supported,
         ))
     });
-    let mut last_failure = None;
-    let mut saved_java_failure = None;
+    let mut first_failure = None;
     for runtime in candidates {
         if runtime
             .check_compatibility(metadata.minimum_java_version)
@@ -164,14 +163,13 @@ pub fn run() -> i32 {
         {
             match launch_jvm(&runtime.executable_path, &options) {
                 Ok(()) => return 0,
-                Err(error) if runtime.sources.contains(&JavaSource::User) => {
-                    saved_java_failure = Some((runtime.executable_path, error));
+                Err(error) => {
+                    first_failure.get_or_insert((runtime.executable_path, error));
                 }
-                Err(error) => last_failure = Some((runtime.executable_path, error)),
             }
         }
     }
-    let mut prompt = if let Some((executable, error)) = saved_java_failure.or(last_failure) {
+    let mut prompt = if let Some((executable, error)) = first_failure {
         JavaPrompt::LaunchFailed(ui::launch_error_message(&executable, error))
     } else {
         JavaPrompt::Missing

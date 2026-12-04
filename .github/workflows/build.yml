@@ -64,13 +64,7 @@ jobs:
           Invoke-WebRequest -Uri $downloadUrl -OutFile "target\$jarFileName"
       - name: Create HMCL exe
         shell: pwsh
-        run: |
-          $exeBytes = [System.IO.File]::ReadAllBytes($env:LAUNCHER_PATH)
-          $jarBytes = [System.IO.File]::ReadAllBytes("target\HMCL-$env:HMCL_VERSION.jar")
-
-          $mergedBytes = $exeBytes + $jarBytes
-
-          [System.IO.File]::WriteAllBytes("target\HMCL-$env:HMCL_VERSION.$env:SHORT_SHA-windows-$env:ARCH.exe", $mergedBytes)
+        run: Get-Content -LiteralPath $env:LAUNCHER_PATH, "target\HMCL-$env:HMCL_VERSION.jar" -AsByteStream -Raw | Set-Content -LiteralPath "target\HMCL-$env:HMCL_VERSION.$env:SHORT_SHA-windows-$env:ARCH.exe" -AsByteStream
       - name: Upload HMCL exe
         uses: actions/upload-artifact@v7
         with:

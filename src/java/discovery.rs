@@ -273,7 +273,7 @@ fn search_installed_java(result: &mut JavaCandidates, arch: Arch) {
     use crate::win32::visit_subkey_strings;
     use windows_sys::Win32::System::Registry::{KEY_WOW64_32KEY, KEY_WOW64_64KEY};
 
-    const VENDORS: [&str; 7] = [
+    const VENDORS: [&str; 9] = [
         "Java",
         "Microsoft",
         "BellSoft",
@@ -281,6 +281,8 @@ fn search_installed_java(result: &mut JavaCandidates, arch: Arch) {
         "Eclipse Foundation",
         "AdoptOpenJDK",
         "Semeru",
+        "Eclipse Adoptium",
+        "Amazon Corretto",
     ];
 
     let mut scanned = Vec::new();

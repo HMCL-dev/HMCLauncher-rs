@@ -221,7 +221,7 @@ impl JavaRuntime {
         {
             runtime.arch = crate::platform::read_executable_arch(&runtime.executable_path);
             if let Some(version) = JavaVersion::from_windows_executable(&runtime.executable_path) {
-                runtime.version = version.normalize_legacy();
+                runtime.version = version.normalize_legacy(&runtime.executable_path);
                 if version.major > 1 {
                     return runtime;
                 }

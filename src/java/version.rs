@@ -43,14 +43,29 @@ impl JavaVersion {
         Some(components.into())
     }
 
-    /// Interpret a legacy PE file version such as 1.8.0.412 as Java 8.0.412.
+    /// Normalize legacy PE versions, using release metadata to confirm a scaled Java 8 update.
     #[cfg(windows)]
-    pub(super) fn normalize_legacy(self) -> Self {
+    pub(super) fn normalize_legacy(self, executable: &std::path::Path) -> Self {
         if self.major == 1 && (1..=8).contains(&self.minor) {
-            [self.minor, self.build, self.revision, 0].into()
-        } else {
-            self
+            return [self.minor, self.build, self.revision, 0].into();
         }
+        if self.major == 8
+            && self.build != 0
+            && self.build.is_multiple_of(10)
+            && let Some(release) = super::read_release(executable)
+        {
+            let (version, _) = super::parse_release(&release);
+            if version.major == self.major
+                && version.minor == self.minor
+                && version.build == self.build / 10
+            {
+                return Self {
+                    build: version.build,
+                    ..self
+                };
+            }
+        }
+        self
     }
 
     /// Read the four-part file version stored in a Windows executable's version resource.

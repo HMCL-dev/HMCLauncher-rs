@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::java::{JavaSelectionError, LaunchError};
@@ -23,8 +25,11 @@ pub(crate) fn launch_error_message(executable: &Path, error: LaunchError) -> Str
     format!("{reason}\n{}", executable.display())
 }
 
-/// Report a startup error in a dialog or on stderr.
+/// Show a startup error, also writing it to stderr on Unix.
 pub(crate) fn show_error(text: &str) {
+    #[cfg(unix)]
+    let _ = writeln!(std::io::stderr().lock(), "{text}");
+
     cfg_select! {
         windows => {
             task_dialog(text, &[]);
@@ -32,7 +37,7 @@ pub(crate) fn show_error(text: &str) {
         target_os = "macos" => {
             use std::process::{Command, Stdio};
 
-            let status = Command::new("/usr/bin/osascript")
+            let _ = Command::new("/usr/bin/osascript")
                 .args([
                     "-e",
                     "on run argv",
@@ -46,19 +51,13 @@ pub(crate) fn show_error(text: &str) {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
-            if !status.is_ok_and(|status| status.success()) {
-                eprintln!("{text}");
-            }
         }
         unix => {
-            let output = desktop_dialog(
+            let _ = desktop_dialog(
                 "HMCL",
                 &["--error", "--no-markup", &format!("--text={text}")],
                 &[&format!("--error={}", kdialog_text(text))],
             );
-            if output.is_none() {
-                eprintln!("{text}");
-            }
         }
     }
 }
@@ -116,6 +115,7 @@ pub(crate) fn select_java(
                 prompt.push('\n');
                 prompt.push_str(url);
             }
+            let _ = writeln!(std::io::stderr().lock(), "{prompt}");
             let title = messages.select_java_executable;
             cfg_select! {
                 target_os = "macos" => {
@@ -131,7 +131,7 @@ pub(crate) fn select_java(
                         .ok();
                 }
                 _ => {
-                    let answer = desktop_dialog(
+                    desktop_dialog(
                         "HMCL",
                         &[
                             "--question",
@@ -143,28 +143,15 @@ pub(crate) fn select_java(
                             &format!("--yesno={}", kdialog_text(&prompt)),
                             &format!("--yes-label={title}"),
                         ],
+                    ).filter(|answer| answer.status.success())?;
+                    let output = desktop_dialog(
+                        title,
+                        &["--file-selection", "--file-filter=Java | java"],
+                        &["--getopenfilename", ".", "Java (java)"],
                     );
-                    let output = match answer {
-                        Some(answer) if answer.status.success() => desktop_dialog(
-                            title,
-                            &["--file-selection", "--file-filter=Java | java"],
-                            &["--getopenfilename", ".", "Java (java)"],
-                        ),
-                        answer => answer,
-                    };
                 }
             }
-            let Some(output) = output else {
-                eprintln!("{prompt}");
-                return None;
-            };
-            if !output.status.success() {
-                #[cfg(target_os = "macos")]
-                if !output.stderr.is_empty() {
-                    eprintln!("{prompt}");
-                }
-                return None;
-            }
+            let output = output.filter(|output| output.status.success())?;
             let path = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
             (!path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(path)))
         }
@@ -190,7 +177,7 @@ fn kdialog_text(text: &str) -> String {
     html
 }
 
-/// Return the tool's answer, including cancellation, or None if the dialog failed.
+/// Run the preferred desktop dialog tool, trying the other if it cannot start.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn desktop_dialog(title: &str, zenity: &[&str], kdialog: &[&str]) -> Option<std::process::Output> {
     use std::env;
@@ -211,20 +198,13 @@ fn desktop_dialog(title: &str, zenity: &[&str], kdialog: &[&str]) -> Option<std:
     if kde {
         dialogs.reverse();
     }
-    let (tool, output) = dialogs.into_iter().find_map(|(tool, args)| {
-        let output = Command::new(tool)
+    dialogs.into_iter().find_map(|(tool, args)| {
+        Command::new(tool)
             .arg(format!("--title={title}"))
             .args(args)
             .output()
-            .ok()?;
-        Some((tool, output))
-    })?;
-    match output.status.code() {
-        // No and Cancel return 1. KDialog can also return 2 when the window is closed.
-        Some(0 | 1) => Some(output),
-        Some(2) if tool == "kdialog" => Some(output),
-        _ => None,
-    }
+            .ok()
+    })
 }
 
 /// Select an existing java.exe using the Windows common file dialog.

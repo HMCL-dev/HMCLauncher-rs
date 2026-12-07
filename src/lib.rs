@@ -71,6 +71,8 @@ pub fn run() -> i32 {
         ui::show_error(messages::current().self_path_error);
         return 1;
     };
+    #[cfg(windows)]
+    let workdir = &win32::simplify_verbatim_path(workdir.to_owned());
 
     log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
     log!("System Architecture: {}", arch.display_name());

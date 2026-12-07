@@ -2,9 +2,6 @@
 use std::sync::LazyLock;
 use std::{env, path::PathBuf};
 
-#[cfg(windows)]
-pub(crate) use windows::read_executable_arch;
-
 /// Resolve links to an absolute path, preferring ordinary DOS and UNC paths on Windows.
 pub(crate) fn canonicalize(path: &std::path::Path) -> std::io::Result<PathBuf> {
     let resolved = path.canonicalize();
@@ -80,6 +77,12 @@ impl Arch {
             Self::X86 | Self::ARM32 => false,
             Self::X86_64 | Self::ARM64 | Self::RISCV64 | Self::LOONGARCH64 | Self::MIPS64EL => true,
         }
+    }
+
+    /// Read the target architecture from a Windows executable's PE header.
+    #[cfg(windows)]
+    pub(crate) fn from_windows_executable(path: &std::path::Path) -> Option<Self> {
+        windows::read_pe_arch(std::fs::File::open(path).ok()?)
     }
 
     /// Map architecture names used in JDK release files to launcher architectures.
@@ -237,9 +240,7 @@ impl Arch {
 mod windows {
     use super::Arch;
     use std::ffi::CStr;
-    use std::fs::File;
     use std::io::{Read, Seek, SeekFrom};
-    use std::path::Path;
     use windows_sys::Win32::Foundation::{FARPROC, HANDLE};
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::System::SystemInformation::{
@@ -355,13 +356,8 @@ mod windows {
         }
     }
 
-    /// Read the target architecture from an executable's PE header.
-    pub(crate) fn read_executable_arch(path: &Path) -> Option<Arch> {
-        read_pe_arch(File::open(path).ok()?)
-    }
-
     /// Read the architecture of a PE stream positioned at the start of the image.
-    fn read_pe_arch(mut file: impl Read + Seek) -> Option<Arch> {
+    pub(super) fn read_pe_arch(mut file: impl Read + Seek) -> Option<Arch> {
         let mut dos_header = [0; 64];
         file.read_exact(&mut dos_header).ok()?;
         if &dos_header[..2] != b"MZ" {

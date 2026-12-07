@@ -226,7 +226,7 @@ impl JavaRuntime {
         }
         #[cfg(windows)]
         {
-            runtime.arch = crate::platform::read_executable_arch(&runtime.executable_path);
+            runtime.arch = Arch::from_windows_executable(&runtime.executable_path);
             if runtime.version.major == 0
                 && let Some(version) = JavaVersion::from_windows_executable(&runtime.executable_path)
             {

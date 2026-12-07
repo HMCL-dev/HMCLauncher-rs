@@ -77,12 +77,15 @@ pub fn run() -> i32 {
     #[cfg(windows)]
     let workdir = &win32::simplify_verbatim_path(workdir.to_owned());
 
-    let local_home = workdir.join(
-        env_path("HMCL_LOCAL_HOME")
-            .filter(|path| !path.to_str().is_some_and(is_java_blank))
-            .as_deref()
-            .unwrap_or(Path::new(".hmcl")),
-    );
+    let local_home = env_path("HMCL_LOCAL_HOME")
+        .filter(|path| !path.to_str().is_some_and(is_java_blank))
+        .map(|path| workdir.join(path))
+        .unwrap_or_else(|| {
+            let path = workdir.join(".hmcl");
+            #[cfg(windows)]
+            win32::create_hidden_dir(&path);
+            path
+        });
     let log_path = debug::init_log_file(&local_home);
     log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
     if let Some(path) = log_path {

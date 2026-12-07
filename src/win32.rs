@@ -1,7 +1,7 @@
 //! Windows command line, string conversion, standard handles, and registry access.
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
@@ -69,6 +69,25 @@ pub(crate) fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
     }
     units.push(0);
     Some(units)
+}
+
+/// Best-effort creation of a hidden directory, preserving attributes of existing directories.
+pub(crate) fn create_hidden_dir(path: &Path) {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_HIDDEN, GetFileAttributesW, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+    };
+
+    if std::fs::create_dir(path).is_err() {
+        return;
+    }
+    if let Some(path) = wide_null(path.as_os_str()) {
+        unsafe {
+            let attributes = GetFileAttributesW(path.as_ptr());
+            if attributes != INVALID_FILE_ATTRIBUTES {
+                SetFileAttributesW(path.as_ptr(), attributes | FILE_ATTRIBUTE_HIDDEN);
+            }
+        }
+    }
 }
 
 /// Use ordinary DOS and UNC paths when Windows preserves their spelling and length permits.

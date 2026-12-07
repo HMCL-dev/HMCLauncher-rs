@@ -266,6 +266,7 @@ fn read_release(executable: &Path) -> Option<String> {
 
 /// Keep known fields even when other release metadata is absent or malformed.
 fn parse_release(release: &str) -> (JavaVersion, Option<Arch>) {
+    let release = release.strip_prefix('\u{feff}').unwrap_or(release);
     let mut version = JavaVersion::default();
     let mut arch = None;
     for line in release.lines() {
@@ -383,7 +384,7 @@ mod tests {
             ("26-ea+5", "26.0.0.0"),
             ("1.8.0_402-b06", "8.0.402.0"),
         ] {
-            let release = format!("OS_ARCH=\"amd64\"\nJAVA_VERSION=\"{text}\"\n");
+            let release = format!("\u{feff}JAVA_VERSION=\"{text}\"\nOS_ARCH=\"amd64\"\n");
             let (version, arch) = parse_release(&release);
             assert_eq!(version.to_string(), expected);
             assert_eq!(arch, Some(Arch::X86_64));
@@ -391,6 +392,9 @@ mod tests {
         let (version, arch) = parse_release("JAVA_VERSION=\"17.0.bad\"\nOS_ARCH=\"aarch64\"");
         assert_eq!(version, JavaVersion::default());
         assert_eq!(arch, Some(Arch::ARM64));
-        assert_eq!(parse_release("OS_ARCH=\"aarch32\"").1, Some(Arch::ARM32));
+        assert_eq!(
+            parse_release("\u{feff}OS_ARCH=\"AArch32\"").1,
+            Some(Arch::ARM32)
+        );
     }
 }

@@ -113,7 +113,8 @@ impl Locale {
 
 /// A blank tag defers to the system. Any other value overrides the system list.
 fn parse_language_override(tag: &str) -> Option<Vec<Locale>> {
-    (!crate::is_java_blank(tag)).then(|| Locale::parse(tag).into_iter().collect())
+    let tag = tag.trim_matches(crate::is_java_whitespace);
+    (!tag.is_empty()).then(|| Locale::parse(tag).into_iter().collect())
 }
 
 /// Check whether a subtag contains exactly the given number of ASCII letters.
@@ -168,6 +169,10 @@ mod tests {
             );
         }
         assert_eq!(parse_language_override("zh_TW"), Some(Vec::new()));
+        assert_eq!(
+            parse_language_override(" \tzh-CN\u{3000}"),
+            parse_language_override("zh-CN")
+        );
         for blank in ["", " \t", "\u{3000}"] {
             assert_eq!(parse_language_override(blank), None);
         }

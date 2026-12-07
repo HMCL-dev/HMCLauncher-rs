@@ -37,13 +37,18 @@ use crate::ui::JavaPrompt;
 /// Dotted launcher version reported at startup.
 pub(crate) const HMCL_LAUNCHER_VERSION: &str = env!("HMCL_LAUNCHER_VERSION");
 
-/// Match Java's String.isBlank() when interpreting HMCL environment variables.
-fn is_java_blank(value: &str) -> bool {
-    value.chars().all(|ch| match ch {
+/// Match Java's Character.isWhitespace() for HMCL environment variables.
+fn is_java_whitespace(ch: char) -> bool {
+    match ch {
         '\u{001C}'..='\u{001F}' => true,
         '\u{0085}' | '\u{00A0}' | '\u{2007}' | '\u{202F}' => false,
         _ => ch.is_whitespace(),
-    })
+    }
+}
+
+/// Match Java's String.isBlank() when interpreting HMCL environment variables.
+fn is_java_blank(value: &str) -> bool {
+    value.chars().all(is_java_whitespace)
 }
 
 /// Start HMCL with the first Java candidate that can be launched.

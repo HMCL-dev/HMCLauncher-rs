@@ -209,7 +209,7 @@ impl JavaRuntime {
         )
     }
 
-    /// Read the version and architecture of an existing Java executable.
+    /// Prefer the release version. On Windows, use the PE for architecture and as a version fallback.
     fn from_executable(executable_path: PathBuf, source: JavaSource) -> Self {
         let mut runtime = Self {
             executable_path,
@@ -217,24 +217,20 @@ impl JavaRuntime {
             version: JavaVersion::default(),
             arch: None,
         };
+        if let Some(release) = read_release(&runtime.executable_path) {
+            let (version, arch) = parse_release(&release);
+            runtime.version = version;
+            if cfg!(unix) {
+                runtime.arch = arch;
+            }
+        }
         #[cfg(windows)]
         {
             runtime.arch = crate::platform::read_executable_arch(&runtime.executable_path);
-            if let Some(version) = JavaVersion::from_windows_executable(&runtime.executable_path) {
+            if runtime.version.major == 0
+                && let Some(version) = JavaVersion::from_windows_executable(&runtime.executable_path)
+            {
                 runtime.version = version.normalize_legacy();
-                // Java 8 vendors encode update numbers differently in PE resources.
-                if version.major > 1 && version.major != 8 {
-                    return runtime;
-                }
-            }
-        }
-        if let Some(release) = read_release(&runtime.executable_path) {
-            let (version, arch) = parse_release(&release);
-            if version.major != 0 {
-                runtime.version = version;
-            }
-            if cfg!(unix) {
-                runtime.arch = arch;
             }
         }
         runtime

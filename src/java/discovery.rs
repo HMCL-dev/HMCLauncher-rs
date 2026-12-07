@@ -21,14 +21,15 @@ pub(crate) fn find_java_runtimes(
 
     let user_home = env_path("HMCL_USER_HOME")
         .filter(|path| !path.to_str().is_some_and(crate::is_java_blank))
+        .map(|home| workdir.join(home))
         .or_else(|| cfg_select! {
             windows => env_path("APPDATA").map(|path| path.join(".hmcl")),
             target_os = "macos" => env::home_dir().map(|home| home.join("Library/Application Support/hmcl")),
             unix => env_path("XDG_DATA_HOME")
+                .filter(|path| path.is_absolute())
                 .map(|path| path.join("hmcl"))
                 .or_else(|| env::home_dir().map(|home| home.join(".local/share/hmcl"))),
-        })
-        .map(|home| workdir.join(home));
+        });
     let guest_arches: &[Arch] = cfg_select! {
         windows => &[Arch::X86_64, Arch::X86, Arch::ARM32, Arch::ARM64],
         target_os = "macos" => &[Arch::X86_64],

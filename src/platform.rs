@@ -14,7 +14,7 @@ pub(crate) fn canonicalize(path: &std::path::Path) -> std::io::Result<PathBuf> {
     }
 }
 
-/// Return true for a regular file whose final path component is not a symlink.
+/// Check for a regular file without following a final symlink.
 #[cfg(windows)]
 pub fn is_regular_file(path: &std::path::Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())

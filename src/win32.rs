@@ -78,13 +78,16 @@ pub(crate) fn simplify_verbatim_path(path: PathBuf) -> PathBuf {
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return path;
     };
-    let mut wide: Vec<_> = path.as_os_str().encode_wide().collect();
-    let plain = match prefix.kind() {
-        Prefix::VerbatimDisk(_) => &wide[4..],
-        Prefix::VerbatimUNC(server, _) if server != "." && server != "?" => {
-            // Replace the C in UNC\ with a backslash to retain the UNC root.
-            wide[6] = u16::from(b'\\');
-            &wide[6..]
+    let wide = path.as_os_str().encode_wide();
+    let plain: Vec<_> = match prefix.kind() {
+        Prefix::VerbatimDisk(_) => wide.skip(4).collect(),
+        Prefix::VerbatimUNC(server, share)
+            if !server.is_empty() && !share.is_empty() && server != "." && server != "?" =>
+        {
+            // Keep the backslash before the server and add the second one for a UNC root.
+            std::iter::once(u16::from(b'\\'))
+                .chain(wide.skip(7))
+                .collect()
         }
         _ => return path,
     };
@@ -92,7 +95,7 @@ pub(crate) fn simplify_verbatim_path(path: PathBuf) -> PathBuf {
     if plain.len() + 1 >= 248 {
         return path;
     }
-    let plain = OsString::from_wide(plain);
+    let plain = OsString::from_wide(&plain);
     if std::path::absolute(&plain).is_ok_and(|full| full.as_os_str() == plain) {
         PathBuf::from(plain)
     } else {
@@ -236,13 +239,36 @@ mod tests {
                 r"\\?\UNC\server\share\bin\java.exe",
                 r"\\server\share\bin\java.exe",
             ),
-            (
-                r"\\?\Volume{guid}\bin\java.exe",
-                r"\\?\Volume{guid}\bin\java.exe",
-            ),
-            (r"\\?\C:\jdk\bin\java.exe.", r"\\?\C:\jdk\bin\java.exe."),
         ] {
             assert_eq!(simplify_verbatim_path(input.into()).as_os_str(), expected);
+        }
+        for input in [
+            r"\\?\UNC\",
+            r"\\?\UNC\server",
+            r"\\?\UNC\.\share\a",
+            r"\\?\UNC\?\share\a",
+            r"\\?\Volume{guid}\bin\java.exe",
+            r"\\?\C:\jdk\bin\java.exe.",
+            r"\\?\C:\jdk.\bin\java.exe",
+        ] {
+            assert_eq!(simplify_verbatim_path(input.into()).as_os_str(), input);
+        }
+    }
+
+    /// The length limit counts UTF-16 units, including unpaired surrogates.
+    #[test]
+    fn simplifies_paths_within_the_utf16_length_limit() {
+        for len in [246, 247] {
+            let mut plain = OsString::from(r"C:\");
+            plain.push("\u{754c}".repeat(len - 4));
+            plain.push(OsString::from_wide(&[0xd800]));
+            let mut verbatim = OsString::from(r"\\?\");
+            verbatim.push(&plain);
+            let result = simplify_verbatim_path(PathBuf::from(&verbatim));
+            assert_eq!(
+                result.as_os_str(),
+                if len == 246 { &plain } else { &verbatim }
+            );
         }
     }
 

@@ -14,21 +14,21 @@ pub(crate) fn canonicalize(path: &std::path::Path) -> std::io::Result<PathBuf> {
     }
 }
 
-/// Check for a regular file without following a final symlink.
-#[cfg(windows)]
-pub fn is_regular_file(path: &std::path::Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
-}
+/// Check for a regular file. Unix also requires execute access; Windows rejects final symlinks.
+pub fn is_executable_file(path: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+    }
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
 
-/// Return whether the current user may execute the regular file at this path.
-#[cfg(unix)]
-pub(crate) fn is_executable_file(path: &std::path::Path) -> bool {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-
-    path.is_file()
-        && CString::new(path.as_os_str().as_bytes())
-            .is_ok_and(|name| unsafe { libc::access(name.as_ptr(), libc::X_OK) == 0 })
+        path.is_file()
+            && CString::new(path.as_os_str().as_bytes())
+                .is_ok_and(|name| unsafe { libc::access(name.as_ptr(), libc::X_OK) == 0 })
+    }
 }
 
 /// Read a nonempty path from the environment.

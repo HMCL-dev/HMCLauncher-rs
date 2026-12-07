@@ -3,11 +3,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use super::{JavaRuntime, JavaSelectionError, JavaSource};
-#[cfg(unix)]
-use crate::platform::is_executable_file;
-#[cfg(windows)]
-use crate::platform::is_regular_file as is_executable_file;
-use crate::platform::{Arch, JAVA_EXECUTABLE_NAME, canonicalize, env_path};
+use crate::platform::{Arch, JAVA_EXECUTABLE_NAME, canonicalize, env_path, is_executable_file};
 
 /// Collect installed and user-selected Java candidates in discovery order.
 /// Include older runtimes and executables with unknown versions.

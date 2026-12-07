@@ -53,10 +53,10 @@ pub(crate) fn show_error(text: &str) {
         unix => {
             let output = desktop_dialog(
                 "HMCL",
-                &["--error", "--no-markup", "--text", text],
-                &[&format!("--error={text}")],
+                &["--error", "--no-markup", &format!("--text={text}")],
+                &[&format!("--error={}", kdialog_text(text))],
             );
-            if !output.is_some_and(|output| output.status.success()) {
+            if output.is_none() {
                 eprintln!("{text}");
             }
         }
@@ -136,12 +136,13 @@ pub(crate) fn select_java(
                         &[
                             "--question",
                             "--no-markup",
-                            "--text",
-                            &prompt,
-                            "--ok-label",
-                            title,
+                            &format!("--text={prompt}"),
+                            &format!("--ok-label={title}"),
                         ],
-                        &[&format!("--yesno={prompt}"), "--yes-label", title],
+                        &[
+                            &format!("--yesno={}", kdialog_text(&prompt)),
+                            &format!("--yes-label={title}"),
+                        ],
                     );
                     let output = match answer {
                         Some(answer) if answer.status.success() => desktop_dialog(
@@ -158,7 +159,7 @@ pub(crate) fn select_java(
                 return None;
             };
             if !output.status.success() {
-                // A desktop tool may have started even when it cannot connect to a display.
+                #[cfg(target_os = "macos")]
                 if !output.stderr.is_empty() {
                     eprintln!("{prompt}");
                 }
@@ -170,7 +171,26 @@ pub(crate) fn select_java(
     }
 }
 
-/// Run the desktop's preferred dialog tool, trying the other tool only if it cannot start.
+
+/// Encode literal message text for KDialog's escape processing and Qt rich text.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn kdialog_text(text: &str) -> String {
+    let mut html = String::from("<span style=\"white-space: pre-wrap\">");
+    for ch in text.chars() {
+        match ch {
+            '&' => html.push_str("&amp;"),
+            '<' => html.push_str("&lt;"),
+            '>' => html.push_str("&gt;"),
+            '\\' => html.push_str("&#92;"),
+            '\n' => html.push_str("<br/>"),
+            _ => html.push(ch),
+        }
+    }
+    html.push_str("</span>");
+    html
+}
+
+/// Return the tool's answer, including cancellation, or None if the dialog failed.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn desktop_dialog(title: &str, zenity: &[&str], kdialog: &[&str]) -> Option<std::process::Output> {
     use std::env;
@@ -191,13 +211,20 @@ fn desktop_dialog(title: &str, zenity: &[&str], kdialog: &[&str]) -> Option<std:
     if kde {
         dialogs.reverse();
     }
-    dialogs.into_iter().find_map(|(tool, args)| {
-        Command::new(tool)
-            .args(["--title", title])
+    let (tool, output) = dialogs.into_iter().find_map(|(tool, args)| {
+        let output = Command::new(tool)
+            .arg(format!("--title={title}"))
             .args(args)
             .output()
-            .ok()
-    })
+            .ok()?;
+        Some((tool, output))
+    })?;
+    match output.status.code() {
+        // No and Cancel return 1. KDialog can also return 2 when the window is closed.
+        Some(0 | 1) => Some(output),
+        Some(2) if tool == "kdialog" => Some(output),
+        _ => None,
+    }
 }
 
 /// Select an existing java.exe using the Windows common file dialog.

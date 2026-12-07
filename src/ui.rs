@@ -40,6 +40,7 @@ pub(crate) fn show_error(text: &str) {
                     r#"display alert "HMCL" message (item 1 of argv) as critical"#,
                     "-e",
                     "end run",
+                    "--",
                 ])
                 .arg(text)
                 .stdout(Stdio::null())
@@ -53,7 +54,7 @@ pub(crate) fn show_error(text: &str) {
             let output = desktop_dialog(
                 "HMCL",
                 &["--error", "--no-markup", "--text", text],
-                &["--error", text],
+                &[&format!("--error={text}")],
             );
             if !output.is_some_and(|output| output.status.success()) {
                 eprintln!("{text}");
@@ -124,7 +125,7 @@ pub(crate) fn select_java(
                             "-e", r#"display dialog (item 1 of argv) with title "HMCL""#,
                             "-e", "return POSIX path of (choose file with prompt (item 2 of argv) with showing package contents)",
                             "-e", "end run",
-                            &prompt, title,
+                            "--", &prompt, title,
                         ])
                         .output()
                         .ok();
@@ -140,7 +141,7 @@ pub(crate) fn select_java(
                             "--ok-label",
                             title,
                         ],
-                        &["--yesno", &prompt, "--yes-label", title],
+                        &[&format!("--yesno={prompt}"), "--yes-label", title],
                     );
                     let output = match answer {
                         Some(answer) if answer.status.success() => desktop_dialog(

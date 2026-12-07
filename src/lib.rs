@@ -26,7 +26,7 @@ use std::fs::File;
 use std::path::Path;
 
 use crate::config::Config;
-use crate::debug::log;
+use crate::debug::{format_io_error, log};
 use crate::java::{
     JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm, validate_user_java,
 };
@@ -61,7 +61,10 @@ pub fn run() -> i32 {
     let self_path = match env::current_exe() {
         Ok(path) => path,
         Err(error) => {
-            log!("Failed to get the executable path: {error}");
+            log!(
+                "Failed to get the executable path: {}",
+                format_io_error(&error)
+            );
             ui::show_error(messages::current().self_path_error);
             return 1;
         }
@@ -88,8 +91,9 @@ pub fn run() -> i32 {
     let config_path = local_home.join("config").join("boot-launcher.json");
     let config = Config::load(&config_path).unwrap_or_else(|error| {
         log!(
-            "Using default configuration after failing to load {}: {error}",
-            config_path.display()
+            "Using default configuration after failing to load {}: {}",
+            config_path.display(),
+            format_io_error(&error)
         );
         Config::default()
     });
@@ -102,13 +106,17 @@ pub fn run() -> i32 {
         unix => &self_path,
     };
     let Some(options) = JavaOptions::new(workdir, jar_path, jvm_options) else {
+        log!("Invalid HMCL_JAVA_OPTS: unmatched quote.");
         ui::show_error(messages::current().invalid_jvm_options);
         return 1;
     };
     let metadata = match File::open(&self_path).and_then(Metadata::from_jar) {
         Ok(metadata) => metadata,
         Err(error) => {
-            log!("Failed to read assets/hmcl.properties: {error}");
+            log!(
+                "Failed to read assets/hmcl.properties: {}",
+                format_io_error(&error)
+            );
             ui::show_error(messages::current().metadata_error);
             return 1;
         }
@@ -128,6 +136,7 @@ pub fn run() -> i32 {
     {
         log!("HMCL_JAVA_HOME: {}", home.display());
         let Some(executable) = find_java_in_home(&home) else {
+            log!("No Java executable found in HMCL_JAVA_HOME.");
             ui::show_error(messages::current().invalid_java_home);
             return 1;
         };
@@ -140,7 +149,10 @@ pub fn run() -> i32 {
 
     let mut candidates = find_java_runtimes(workdir, &local_home, arch, &config.user_java);
     if candidates.is_empty() {
-        log!("No Java runtime found.");
+        log!(
+            "No Java runtime found. HMCL requires Java {} or later.",
+            metadata.minimum_java_version
+        );
     } else {
         let mut message = format!("Finished Java lookup, found {}", candidates.len());
         for runtime in &candidates {
@@ -187,7 +199,10 @@ pub fn run() -> i32 {
         JavaPrompt::LaunchFailed(ui::launch_error_message(executable, error))
     } else {
         if !candidates.is_empty() {
-            log!("None of the discovered Java runtimes is compatible with HMCL.");
+            log!(
+                "No compatible Java runtime found. HMCL requires Java {} or later.",
+                metadata.minimum_java_version
+            );
         }
         JavaPrompt::Missing
     };
@@ -224,7 +239,11 @@ fn launch_selected_java(
 ) -> Result<(), java::LaunchError> {
     let remember = || {
         if let Err(error) = Config::remember_java(config_path, selected) {
-            log!("Failed to save {}: {error}", config_path.display());
+            log!(
+                "Failed to save {}: {}",
+                config_path.display(),
+                format_io_error(&error)
+            );
         }
     };
     #[cfg(unix)]

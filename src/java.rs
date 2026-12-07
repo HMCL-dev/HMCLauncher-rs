@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::debug::log;
+use crate::debug::{format_io_error, log};
 use crate::platform::Arch;
 
 mod discovery;
@@ -77,7 +77,10 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result
                             log!("Java exited during startup with {status}: {path}");
                             return Err(LaunchError::EarlyExit(code as u32));
                         }
-                        Err(error) => log!("Could not check Java process status for {path}: {error}"),
+                        Err(error) => log!(
+                            "Could not check Java process status for {path}: {}",
+                            format_io_error(&error)
+                        ),
                         _ => {}
                     }
                     log!("Started Java process: {path}");
@@ -93,7 +96,10 @@ pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result
             let error = command.exec();
         }
     }
-    log!("Failed to launch HMCL with {path}: {error}");
+    log!(
+        "Failed to launch HMCL with {path}: {}",
+        format_io_error(&error)
+    );
     Err(LaunchError::Start(error))
 }
 

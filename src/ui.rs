@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::java::{JavaSelectionError, LaunchError};
@@ -25,7 +27,8 @@ pub(crate) fn launch_error_message(executable: &Path, error: LaunchError) -> Str
 
 /// Report a startup error before displaying it.
 pub(crate) fn show_error(text: &str) {
-    crate::debug::report_stderr(text);
+    #[cfg(unix)]
+    let _ = writeln!(io::stderr().lock(), "{text}");
 
     cfg_select! {
         windows => {
@@ -82,7 +85,6 @@ pub(crate) fn select_java(
     };
     cfg_select! {
         windows => {
-            crate::debug::report_stderr(&prompt);
             let actions = [messages.select_java, messages.open_java_download_page];
             match task_dialog(
                 &prompt,
@@ -115,7 +117,7 @@ pub(crate) fn select_java(
                 prompt.push('\n');
                 prompt.push_str(url);
             }
-            crate::debug::report_stderr(&prompt);
+            let _ = writeln!(io::stderr().lock(), "{prompt}");
             let title = messages.select_java_executable;
             cfg_select! {
                 target_os = "macos" => {
@@ -490,7 +492,10 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
     } == 0
     {
         let error = std::io::Error::last_os_error();
-        crate::debug::log!("Could not show error dialog: {error}");
+        crate::debug::log!(
+            "Could not show error dialog: {}",
+            crate::debug::format_io_error(&error)
+        );
     }
     None
 }

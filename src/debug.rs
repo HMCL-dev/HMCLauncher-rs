@@ -28,7 +28,13 @@ pub(crate) fn init_log_file(local_home: &Path) {
         } => {
             log_fmt(format_args!("Log file is in use: {path}. Using console only."))
         }
-        Err(err) => report_stderr(&format!("Could not initialize log file {path}: {err}")),
+        Err(err) => write_message(
+            io::stderr().lock(),
+            &format!(
+                "Could not initialize log file {path}: {}",
+                format_io_error(err)
+            ),
+        ),
     }
 }
 
@@ -75,9 +81,12 @@ pub(crate) fn log_fmt(args: fmt::Arguments<'_>) {
     write_message(io::stdout().lock(), &message);
 }
 
-/// Mirror a console diagnostic to the log, even if stderr is unavailable.
-pub(crate) fn report_stderr(text: &str) {
-    write_message(io::stderr().lock(), text);
+/// Use the portable error kind and native code for OS errors in diagnostic logs.
+pub(crate) fn format_io_error(error: &io::Error) -> String {
+    match error.raw_os_error() {
+        Some(code) => format!("{} (OS error {code})", error.kind()),
+        None => error.to_string(),
+    }
 }
 
 /// Write the same message to both destinations using native line endings.

@@ -151,7 +151,13 @@ pub(crate) fn find_java_in_home(home: &Path) -> Option<PathBuf> {
 
 /// Resolve a runnable Java executable, excluding the macOS system stub.
 fn resolve_java_executable(executable: PathBuf) -> Option<PathBuf> {
-    let executable = canonicalize(&executable).ok()?;
+    let resolved = canonicalize(&executable);
+    #[cfg(windows)]
+    let resolved = resolved.or_else(|_| {
+        // Some virtual and network volumes cannot report a file's final path.
+        std::path::absolute(&executable).map(crate::win32::simplify_verbatim_path)
+    });
+    let executable = resolved.ok()?;
     #[cfg(target_os = "macos")]
     {
         // /usr/bin/java is a system launcher even when no JVM is installed.

@@ -28,7 +28,7 @@ use std::path::Path;
 use crate::config::Config;
 use crate::debug::log;
 use crate::java::{
-    JavaOptions, JavaSource, find_java_in_home, find_java_runtimes, launch_jvm, validate_user_java,
+    JavaOptions, find_java_in_home, find_java_runtimes, launch_jvm, validate_user_java,
 };
 use crate::metadata::Metadata;
 use crate::platform::{Arch, env_path};
@@ -115,7 +115,7 @@ pub fn run() -> i32 {
         env_path("HMCL_JAVA_HOME").filter(|path| !path.to_str().is_some_and(is_java_blank))
     {
         log!("HMCL_JAVA_HOME: {}", home.display());
-        let Some(executable) = find_java_in_home(&home, JavaSource::JavaHome) else {
+        let Some(executable) = find_java_in_home(&home) else {
             ui::show_error(messages::current().invalid_java_home);
             return 1;
         };
@@ -177,18 +177,20 @@ pub fn run() -> i32 {
         JavaPrompt::Missing
     };
     let download_url = arch.download_link();
-    while let Some(executable) =
-        ui::select_java(download_url, metadata.minimum_java_version, prompt)
+    while let Some(selected) = ui::select_java(download_url, metadata.minimum_java_version, prompt)
     {
-        if let Err(error) = validate_user_java(&executable, metadata.minimum_java_version) {
-            log!(
-                "Incompatible Java executable: {} ({error:?})",
-                executable.display()
-            );
-            prompt = JavaPrompt::Invalid(error);
-            continue;
-        }
-        if let Err(error) = launch_selected_java(&config_path, &executable, &options) {
+        let executable = match validate_user_java(&selected, metadata.minimum_java_version) {
+            Ok(path) => path,
+            Err(error) => {
+                log!(
+                    "Incompatible Java executable: {} ({error:?})",
+                    selected.display()
+                );
+                prompt = JavaPrompt::Invalid(error);
+                continue;
+            }
+        };
+        if let Err(error) = launch_selected_java(&config_path, &selected, &executable, &options) {
             prompt = JavaPrompt::LaunchFailed(ui::launch_error_message(&executable, error));
             continue;
         }
@@ -200,11 +202,12 @@ pub fn run() -> i32 {
 /// Remember a selection after startup on Windows, or before process replacement on Unix.
 fn launch_selected_java(
     config_path: &Path,
+    selected: &Path,
     executable: &Path,
     options: &JavaOptions<'_>,
 ) -> Result<(), java::LaunchError> {
     let remember = || {
-        if let Err(error) = Config::remember_java(config_path, executable) {
+        if let Err(error) = Config::remember_java(config_path, selected) {
             log!("Failed to save {}: {error}", config_path.display());
         }
     };
@@ -231,7 +234,12 @@ mod tests {
         let config = dir.join("boot-launcher.json");
         let options = JavaOptions::new(&dir, Path::new("hmcl.jar"), None).unwrap();
         assert!(matches!(
-            launch_selected_java(&config, &dir.join("missing.exe"), &options),
+            launch_selected_java(
+                &config,
+                &dir.join("java.exe"),
+                &dir.join("missing.exe"),
+                &options
+            ),
             Err(java::LaunchError::Start(_))
         ));
         assert!(!config.exists());

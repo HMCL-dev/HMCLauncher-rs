@@ -237,7 +237,7 @@ impl JavaRuntime {
     }
 }
 
-/// Look for the release file in the runtime home or the enclosing legacy JDK.
+/// Look for the release file relative to the actual executable, including in the enclosing legacy JDK.
 fn read_release(executable: &Path) -> Option<String> {
     let named = |path: &Path, name: &str| {
         path.file_name().is_some_and(|part| {

@@ -1,6 +1,7 @@
 //! Windows command line, string conversion, standard handles, and registry access.
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
@@ -68,6 +69,55 @@ pub(crate) fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
     }
     units.push(0);
     Some(units)
+}
+
+/// Prefer an ordinary DOS or UNC path for Java's argv[0] when it names the same executable.
+pub(crate) fn java_launch_path(executable: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+
+    let path = short_java_path(executable).unwrap_or_else(|| executable.to_owned());
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return path;
+    };
+    let mut wide: Vec<_> = path.as_os_str().encode_wide().collect();
+    let plain = match prefix.kind() {
+        Prefix::VerbatimDisk(_) => &wide[4..],
+        Prefix::VerbatimUNC(server, _) if server != "." && server != "?" => {
+            // Replace the C in UNC\ with a backslash to retain the UNC root.
+            wide[6] = u16::from(b'\\');
+            &wide[6..]
+        }
+        _ => return path,
+    };
+    // Command may reintroduce a verbatim prefix at 248 UTF-16 units including NUL.
+    if plain.len() + 1 >= 248 {
+        return path;
+    }
+    let plain = OsString::from_wide(plain);
+    if std::path::absolute(&plain).is_ok_and(|full| full.as_os_str() == plain) {
+        PathBuf::from(plain)
+    } else {
+        path
+    }
+}
+
+/// Shorten long Java executable paths so the JVM can locate libraries below its install directory.
+fn short_java_path(executable: &Path) -> Option<PathBuf> {
+    use windows_sys::Win32::Foundation::MAX_PATH;
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    // Leave room for JVM library names, which can be longer than bin\java.exe.
+    const THRESHOLD: usize = MAX_PATH as usize - 32;
+    let path = executable.as_os_str();
+    if path.len() < THRESHOLD {
+        return None;
+    }
+    let path = wide_null(path)?;
+    let mut short = [0; MAX_PATH as usize];
+    let len = unsafe { GetShortPathNameW(path.as_ptr(), short.as_mut_ptr(), short.len() as u32) }
+        as usize;
+    (len > 0 && len < short.len() && len < path.len() - 1)
+        .then(|| PathBuf::from(OsString::from_wide(&short[..len])))
 }
 
 /// An owned registry key that closes on drop.
@@ -193,6 +243,28 @@ pub(crate) fn visit_subkey_strings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ordinary drive and share paths lose the prefix; verbatim-only names keep their meaning.
+    #[test]
+    fn prepares_java_program_names() {
+        for (input, expected) in [
+            (
+                r"\\?\C:\Program Files\JDK\bin\java.exe",
+                r"C:\Program Files\JDK\bin\java.exe",
+            ),
+            (
+                r"\\?\UNC\server\share\bin\java.exe",
+                r"\\server\share\bin\java.exe",
+            ),
+            (
+                r"\\?\Volume{guid}\bin\java.exe",
+                r"\\?\Volume{guid}\bin\java.exe",
+            ),
+            (r"\\?\C:\jdk\bin\java.exe.", r"\\?\C:\jdk\bin\java.exe."),
+        ] {
+            assert_eq!(java_launch_path(Path::new(input)).as_os_str(), expected);
+        }
+    }
 
     /// Separators alone add no argument, while an explicitly quoted empty argument survives.
     #[test]

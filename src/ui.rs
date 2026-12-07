@@ -479,16 +479,18 @@ fn classic_dialog(text: &str, actions: &[&str]) -> Option<usize> {
             _ => return None,
         }
     }
+    let wide_text = wide(text);
     if unsafe {
         MessageBoxW(
             ptr::null_mut(),
-            wide(text).as_ptr(),
+            wide_text.as_ptr(),
             w!("Hello Minecraft! Launcher"),
             MB_ICONERROR,
         )
     } == 0
     {
-        crate::debug::log!("Could not show error dialog: {}", std::io::Error::last_os_error());
+        let error = std::io::Error::last_os_error();
+        crate::debug::log!("Could not show error dialog: {error}");
     }
     None
 }

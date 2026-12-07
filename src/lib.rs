@@ -83,8 +83,11 @@ pub fn run() -> i32 {
             .as_deref()
             .unwrap_or(Path::new(".hmcl")),
     );
-    debug::init_log_file(&local_home);
+    let log_path = debug::init_log_file(&local_home);
     log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
+    if let Some(path) = log_path {
+        log!("Log file: {}", path.display());
+    }
     log!("System Architecture: {}", arch.display_name());
     log!("Working directory: {}", workdir.display());
     log!("EXE File: {}", self_path.display());

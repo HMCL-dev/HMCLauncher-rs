@@ -1,7 +1,7 @@
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
@@ -11,31 +11,30 @@ use crate::time::LocalTime;
 /// The open handle reserves the log for this launcher until it exits or execs Java.
 static LOG_FILE: OnceLock<io::Result<File>> = OnceLock::new();
 
-/// Use the shared log if this process can become its writer immediately.
-pub(crate) fn init_log_file(local_home: &Path) {
+/// Return the startup log path on success and report failures to the console.
+pub(crate) fn init_log_file(local_home: &Path) -> Option<PathBuf> {
     let dir = local_home.join("logs");
     let path = dir.join("boot-launcher.log");
     let result = LOG_FILE.get_or_init(|| {
         fs::create_dir_all(dir)?;
         open_log_file(&path)
     });
+    let Err(err) = result else {
+        return Some(path);
+    };
     let path = path.display();
-    match result {
-        Ok(_) => log_fmt(format_args!("Writing launcher log to {path}")),
-        Err(err) if cfg_select! {
-            windows => err.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32),
-            unix => err.kind() == io::ErrorKind::WouldBlock,
-        } => {
-            log_fmt(format_args!("Log file is in use: {path}. Using console only."))
-        }
-        Err(err) => write_message(
-            io::stderr().lock(),
-            &format!(
-                "Could not initialize log file {path}: {}",
-                format_io_error(err)
-            ),
-        ),
+    if cfg_select! {
+        windows => err.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32),
+        unix => err.kind() == io::ErrorKind::WouldBlock,
+    } {
+        log!("Log file is in use: {path}. Using console only.");
+    } else {
+        log!(
+            "Could not initialize log file {path}: {}. Using console only.",
+            format_io_error(err)
+        );
     }
+    None
 }
 
 /// Reserve the file for writing before truncating it, allowing readers throughout startup.

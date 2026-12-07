@@ -114,7 +114,8 @@ pub(crate) fn validate_user_java(
     minimum_version: u16,
 ) -> Result<PathBuf, JavaSelectionError> {
     let executable = resolve_user_java(path).ok_or(JavaSelectionError::InvalidExecutable)?;
-    let runtime = JavaRuntime::from_executable(executable, JavaSource::User);
+    let runtime = JavaRuntime::from_executable(executable, JavaSource::User)
+        .ok_or(JavaSelectionError::InvalidExecutable)?;
     runtime.check_compatibility(minimum_version)?;
     Ok(runtime.executable_path)
 }
@@ -177,8 +178,8 @@ fn add_java(candidates: &mut Vec<JavaRuntime>, executable: PathBuf, source: Java
         .find(|runtime| runtime.executable_path == executable)
     {
         runtime.sources.insert(source);
-    } else {
-        candidates.push(JavaRuntime::from_executable(executable, source));
+    } else if let Some(runtime) = JavaRuntime::from_executable(executable, source) {
+        candidates.push(runtime);
     }
 }
 
@@ -298,6 +299,33 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
+
+    /// A standalone PE named java.exe must not enter discovery or pass the file picker.
+    #[test]
+    fn rejects_standalone_java_executables() {
+        let root = env::temp_dir().join(format!("hmcl-java-layout-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let standalone = root.join("java.exe");
+        fs::copy(env::current_exe().unwrap(), &standalone).unwrap();
+        let mut candidates = Vec::new();
+        search_java_in_path(&mut candidates, root.as_os_str());
+        assert!(candidates.is_empty());
+        assert_eq!(
+            validate_user_java(&standalone, 8),
+            Err(JavaSelectionError::InvalidExecutable)
+        );
+
+        let bin = root.join("BIN");
+        fs::create_dir(&bin).unwrap();
+        let executable = bin.join("java.exe");
+        fs::rename(standalone, &executable).unwrap();
+        fs::write(root.join("release"), "JAVA_VERSION=\"1.8.0_462\"").unwrap();
+        assert_eq!(
+            validate_user_java(&executable, 8).unwrap(),
+            canonicalize(&executable).unwrap()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     /// Whitespace-only entries become empty, and unpaired surrogates survive trimming.
     #[test]

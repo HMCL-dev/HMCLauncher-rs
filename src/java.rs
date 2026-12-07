@@ -209,15 +209,23 @@ impl JavaRuntime {
         )
     }
 
-    /// Prefer the release version. On Windows, use the PE for architecture and as a version fallback.
-    fn from_executable(executable_path: PathBuf, source: JavaSource) -> Self {
+    /// Read runtime metadata. Windows candidates must resolve to an installation's bin directory.
+    fn from_executable(executable_path: PathBuf, source: JavaSource) -> Option<Self> {
+        let home = executable_path
+            .parent()
+            .filter(|bin| path_name_is(bin, "bin"))
+            .and_then(Path::parent);
+        if cfg!(windows) && home.is_none() {
+            return None;
+        }
+        let release = home.and_then(read_release);
         let mut runtime = Self {
             executable_path,
             sources: BTreeSet::from([source]),
             version: JavaVersion::default(),
             arch: None,
         };
-        if let Some(release) = read_release(&runtime.executable_path) {
+        if let Some(release) = release {
             let (version, arch) = parse_release(&release);
             runtime.version = version;
             if cfg!(unix) {
@@ -230,33 +238,30 @@ impl JavaRuntime {
             if runtime.version.major == 0
                 && let Some(version) = JavaVersion::from_windows_executable(&runtime.executable_path)
             {
-                runtime.version = version.normalize_legacy();
+                runtime.version = version;
             }
         }
-        runtime
+        Some(runtime)
     }
 }
 
-/// Look for the release file relative to the actual executable, including in the enclosing legacy JDK.
-fn read_release(executable: &Path) -> Option<String> {
-    let named = |path: &Path, name: &str| {
-        path.file_name().is_some_and(|part| {
-            if cfg!(windows) {
-                part.eq_ignore_ascii_case(name)
-            } else {
-                part == name
-            }
-        })
-    };
-    let bin = executable.parent()?;
-    if !named(bin, "bin") {
-        return None;
-    }
-    let home = bin.parent()?;
+/// Match a Java installation directory name using the platform's case convention.
+fn path_name_is(path: &Path, name: &str) -> bool {
+    path.file_name().is_some_and(|part| {
+        if cfg!(windows) {
+            part.eq_ignore_ascii_case(name)
+        } else {
+            part == name
+        }
+    })
+}
+
+/// Look for release metadata in the runtime home or its enclosing legacy JDK.
+fn read_release(home: &Path) -> Option<String> {
     std::fs::read_to_string(home.join("release"))
         .ok()
         .or_else(|| {
-            if named(home, "jre") {
+            if path_name_is(home, "jre") {
                 std::fs::read_to_string(home.parent()?.join("release")).ok()
             } else {
                 None

@@ -45,7 +45,7 @@ impl JavaVersion {
 
     /// Interpret a legacy PE file version such as 1.8.0.412 as Java 8.0.412.
     #[cfg(windows)]
-    pub(super) fn normalize_legacy(self) -> Self {
+    fn normalize_legacy(self) -> Self {
         if self.major == 1 && (1..=8).contains(&self.minor) {
             [self.minor, self.build, self.revision, 0].into()
         } else {
@@ -53,7 +53,7 @@ impl JavaVersion {
         }
     }
 
-    /// Read the four-part file version stored in a Windows executable's version resource.
+    /// Read the Java version from the executable when the release file supplies none.
     #[cfg(windows)]
     pub(super) fn from_windows_executable(path: &std::path::Path) -> Option<Self> {
         use std::ptr;
@@ -85,12 +85,49 @@ impl JavaVersion {
 
         // The root value points into the live resource buffer and its reported length covers the struct.
         let info = unsafe { info_ptr.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
-        Some(Self::from([
+        let mut version = Self::from([
             (info.dwFileVersionMS >> 16) as u16,
             info.dwFileVersionMS as u16,
             (info.dwFileVersionLS >> 16) as u16,
             info.dwFileVersionLS as u16,
-        ]))
+        ])
+        .normalize_legacy();
+        // Java 8 launchers can encode 8u321 as 8.0.3210.7 in the fixed resource.
+        if version.major == 8
+            && let Some(update) = Self::java8_update(&data)
+        {
+            version.build = update;
+        }
+        Some(version)
+    }
+
+    /// Read the Java 8 launcher's language-neutral full version (e.g. 1.8.0_321-b07).
+    #[cfg(windows)]
+    fn java8_update(data: &[u8]) -> Option<u16> {
+        use windows_sys::Win32::Storage::FileSystem::VerQueryValueW;
+        use windows_sys::core::w;
+
+        let mut value = std::ptr::null_mut();
+        let mut len = 0;
+        let ok = unsafe {
+            VerQueryValueW(
+                data.as_ptr().cast(),
+                w!("\\StringFileInfo\\000004b0\\Full Version"),
+                &mut value,
+                &mut len,
+            )
+        };
+        if ok == 0 || value.is_null() || !value.cast::<u16>().is_aligned() {
+            return None;
+        }
+        // VerQueryValueW reports the string length in UTF-16 units including its terminator.
+        let text = unsafe { std::slice::from_raw_parts(value.cast::<u16>(), len as usize) };
+        let text = String::from_utf16(text.strip_suffix(&[0])?).ok()?;
+        text.strip_prefix("1.8.0_")?
+            .split(['-', '+'])
+            .next()?
+            .parse()
+            .ok()
     }
 }
 

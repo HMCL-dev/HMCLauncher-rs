@@ -5,7 +5,7 @@ use std::{env, fs};
 use super::{JavaRuntime, JavaSelectionError, JavaSource};
 use crate::platform::{Arch, JAVA_EXECUTABLE_NAME, canonicalize, env_path, is_executable_file};
 
-/// Collect installed and user-selected Java candidates in discovery order.
+/// Collect saved Java candidates in configuration order, then merge installed runtimes.
 /// Include older runtimes and executables with unknown versions.
 pub(crate) fn find_java_runtimes(
     workdir: &Path,
@@ -14,6 +14,11 @@ pub(crate) fn find_java_runtimes(
     user_java: &[PathBuf],
 ) -> Vec<JavaRuntime> {
     let mut java_runtimes = Vec::new();
+    for path in user_java {
+        if let Some(executable) = resolve_user_java(path) {
+            add_java(&mut java_runtimes, executable, JavaSource::User);
+        }
+    }
 
     let user_home = env_path("HMCL_USER_HOME")
         .filter(|path| !path.to_str().is_some_and(crate::is_java_blank))
@@ -100,11 +105,6 @@ pub(crate) fn find_java_runtimes(
         }
     }
 
-    for path in user_java {
-        if let Some(executable) = resolve_user_java(path) {
-            add_java(&mut java_runtimes, executable, JavaSource::User);
-        }
-    }
     java_runtimes
 }
 

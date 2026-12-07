@@ -74,16 +74,17 @@ pub fn run() -> i32 {
     #[cfg(windows)]
     let workdir = &win32::simplify_verbatim_path(workdir.to_owned());
 
-    log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
-    log!("System Architecture: {}", arch.display_name());
-    log!("Working directory: {}", workdir.display());
-    log!("EXE File: {}", self_path.display());
     let local_home = workdir.join(
         env_path("HMCL_LOCAL_HOME")
             .filter(|path| !path.to_str().is_some_and(is_java_blank))
             .as_deref()
             .unwrap_or(Path::new(".hmcl")),
     );
+    debug::init_log_file(&local_home);
+    log!("*** HMCL Launcher {} ***", HMCL_LAUNCHER_VERSION);
+    log!("System Architecture: {}", arch.display_name());
+    log!("Working directory: {}", workdir.display());
+    log!("EXE File: {}", self_path.display());
     let config_path = local_home.join("config").join("boot-launcher.json");
     let config = Config::load(&config_path).unwrap_or_else(|error| {
         log!(
@@ -169,7 +170,7 @@ pub fn run() -> i32 {
         ))
     });
     let mut first_failure = None;
-    for runtime in candidates {
+    for runtime in &candidates {
         if runtime
             .check_compatibility(metadata.minimum_java_version)
             .is_ok()
@@ -177,14 +178,17 @@ pub fn run() -> i32 {
             match launch_jvm(&runtime.executable_path, &options) {
                 Ok(()) => return 0,
                 Err(error) => {
-                    first_failure.get_or_insert((runtime.executable_path, error));
+                    first_failure.get_or_insert((&runtime.executable_path, error));
                 }
             }
         }
     }
     let mut prompt = if let Some((executable, error)) = first_failure {
-        JavaPrompt::LaunchFailed(ui::launch_error_message(&executable, error))
+        JavaPrompt::LaunchFailed(ui::launch_error_message(executable, error))
     } else {
+        if !candidates.is_empty() {
+            log!("None of the discovered Java runtimes is compatible with HMCL.");
+        }
         JavaPrompt::Missing
     };
     let download_url = arch.download_link();
@@ -207,6 +211,7 @@ pub fn run() -> i32 {
         }
         return 0;
     }
+    log!("No Java executable selected; exiting.");
     1
 }
 

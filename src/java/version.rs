@@ -79,12 +79,13 @@ impl JavaVersion {
         let mut info_len = 0u32;
         let result =
             unsafe { VerQueryValueW(data.as_ptr().cast(), w!("\\"), &mut info_ptr, &mut info_len) };
-        if result == 0 || info_ptr.is_null() || info_len < size_of::<VS_FIXEDFILEINFO>() as u32 {
+        if result == 0 || info_len < size_of::<VS_FIXEDFILEINFO>() as u32 {
             return None;
         }
 
-        // The root value points into the live resource buffer and its reported length covers the struct.
-        let info = unsafe { info_ptr.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
+        let bytes = resource_bytes(&data, info_ptr, info_len as usize)?;
+        // The checked slice contains the full struct, which need not be aligned.
+        let info = unsafe { bytes.as_ptr().cast::<VS_FIXEDFILEINFO>().read_unaligned() };
         let mut version = Self::from([
             (info.dwFileVersionMS >> 16) as u16,
             info.dwFileVersionMS as u16,
@@ -117,11 +118,15 @@ impl JavaVersion {
                 &mut len,
             )
         };
-        if ok == 0 || value.is_null() || !value.cast::<u16>().is_aligned() {
+        if ok == 0 {
             return None;
         }
-        // VerQueryValueW reports the string length in UTF-16 units including its terminator.
-        let text = unsafe { std::slice::from_raw_parts(value.cast::<u16>(), len as usize) };
+        // The string length includes the terminator and is measured in UTF-16 units.
+        let bytes = resource_bytes(data, value, (len as usize).checked_mul(size_of::<u16>())?)?;
+        // Every bit pattern is valid for u16; require the entire value to be aligned.
+        let ([], text, []) = (unsafe { bytes.align_to::<u16>() }) else {
+            return None;
+        };
         let text = String::from_utf16(text.strip_suffix(&[0])?).ok()?;
         text.strip_prefix("1.8.0_")?
             .split(['-', '+'])
@@ -129,6 +134,13 @@ impl JavaVersion {
             .parse()
             .ok()
     }
+}
+
+/// Borrow a queried version value only if its full byte range lies inside the resource.
+#[cfg(windows)]
+fn resource_bytes(data: &[u8], value: *const std::ffi::c_void, len: usize) -> Option<&[u8]> {
+    let offset = value.addr().checked_sub(data.as_ptr().addr())?;
+    data.get(offset..)?.get(..len)
 }
 
 impl From<[u16; 4]> for JavaVersion {
@@ -155,5 +167,24 @@ impl Display for JavaVersion {
                 self.major, self.minor, self.build, self.revision
             )
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::resource_bytes;
+
+    #[test]
+    fn version_value_must_fit_inside_its_resource() {
+        let data = b"resource";
+        let value = data[4..].as_ptr().cast();
+        assert_eq!(resource_bytes(data, value, 4), Some(&data[4..]));
+        assert_eq!(resource_bytes(data, value, 5), None);
+        assert_eq!(resource_bytes(data, value, usize::MAX), None);
+        assert_eq!(resource_bytes(data, std::ptr::null(), 1), None);
+        assert_eq!(
+            resource_bytes(data, data.as_ptr_range().end.cast(), 1),
+            None
+        );
     }
 }

@@ -5,6 +5,15 @@ use std::{env, path::PathBuf};
 #[cfg(windows)]
 pub(crate) use windows::read_executable_arch;
 
+/// Resolve links to an absolute path, preferring ordinary DOS and UNC paths on Windows.
+pub(crate) fn canonicalize(path: &std::path::Path) -> std::io::Result<PathBuf> {
+    let resolved = path.canonicalize();
+    cfg_select! {
+        windows => resolved.map(crate::win32::simplify_verbatim_path),
+        unix => resolved,
+    }
+}
+
 /// Return true for a regular file whose final path component is not a symlink.
 #[cfg(windows)]
 pub fn is_regular_file(path: &std::path::Path) -> bool {

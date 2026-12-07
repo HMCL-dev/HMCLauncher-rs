@@ -24,10 +24,7 @@ pub(crate) enum LaunchError {
 
 /// Launch HMCL, replacing the current process on Unix. On Windows, an early nonzero exit is a failure.
 pub(crate) fn launch_jvm(executable: &Path, options: &JavaOptions<'_>) -> Result<(), LaunchError> {
-    let mut command = cfg_select! {
-        windows => Command::new(crate::win32::java_launch_path(executable)),
-        unix => Command::new(executable),
-    };
+    let mut command = Command::new(executable);
     command
         .args(&options.jvm_options)
         .arg("-jar")

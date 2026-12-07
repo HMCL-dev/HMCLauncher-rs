@@ -7,7 +7,7 @@ use super::{JavaRuntime, JavaSelectionError, JavaSource};
 use crate::platform::is_executable_file;
 #[cfg(windows)]
 use crate::platform::is_regular_file as is_executable_file;
-use crate::platform::{Arch, JAVA_EXECUTABLE_NAME, env_path};
+use crate::platform::{Arch, JAVA_EXECUTABLE_NAME, canonicalize, env_path};
 
 /// Collect installed and user-selected Java candidates in discovery order.
 /// Include older runtimes and executables with unknown versions.
@@ -154,12 +154,12 @@ pub(crate) fn find_java_in_home(home: &Path) -> Option<PathBuf> {
 
 /// Resolve a runnable Java executable, excluding the macOS system stub.
 fn resolve_java_executable(executable: PathBuf) -> Option<PathBuf> {
-    let executable = executable.canonicalize().ok()?;
+    let executable = canonicalize(&executable).ok()?;
     #[cfg(target_os = "macos")]
     {
         // /usr/bin/java is a system launcher even when no JVM is installed.
         static JAVA_STUB: std::sync::LazyLock<Option<PathBuf>> =
-            std::sync::LazyLock::new(|| Path::new("/usr/bin/java").canonicalize().ok());
+            std::sync::LazyLock::new(|| canonicalize(Path::new("/usr/bin/java")).ok());
         if JAVA_STUB.as_deref() == Some(executable.as_path()) {
             return None;
         }

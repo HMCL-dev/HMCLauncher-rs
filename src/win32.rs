@@ -1,7 +1,7 @@
 //! Windows command line, string conversion, standard handles, and registry access.
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
@@ -71,11 +71,10 @@ pub(crate) fn wide_null(value: &OsStr) -> Option<Vec<u16>> {
     Some(units)
 }
 
-/// Prefer an ordinary DOS or UNC path for Java's argv[0] when it names the same executable.
-pub(crate) fn java_launch_path(executable: &Path) -> PathBuf {
+/// Use ordinary DOS and UNC paths when Windows preserves their spelling and length permits.
+pub(crate) fn simplify_verbatim_path(path: PathBuf) -> PathBuf {
     use std::path::{Component, Prefix};
 
-    let path = short_java_path(executable).unwrap_or_else(|| executable.to_owned());
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return path;
     };
@@ -99,25 +98,6 @@ pub(crate) fn java_launch_path(executable: &Path) -> PathBuf {
     } else {
         path
     }
-}
-
-/// Shorten long Java executable paths so the JVM can locate libraries below its install directory.
-fn short_java_path(executable: &Path) -> Option<PathBuf> {
-    use windows_sys::Win32::Foundation::MAX_PATH;
-    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
-
-    // Leave room for JVM library names, which can be longer than bin\java.exe.
-    const THRESHOLD: usize = MAX_PATH as usize - 32;
-    let path = executable.as_os_str();
-    if path.len() < THRESHOLD {
-        return None;
-    }
-    let path = wide_null(path)?;
-    let mut short = [0; MAX_PATH as usize];
-    let len = unsafe { GetShortPathNameW(path.as_ptr(), short.as_mut_ptr(), short.len() as u32) }
-        as usize;
-    (len > 0 && len < short.len() && len < path.len() - 1)
-        .then(|| PathBuf::from(OsString::from_wide(&short[..len])))
 }
 
 /// An owned registry key that closes on drop.
@@ -246,7 +226,7 @@ mod tests {
 
     /// Ordinary drive and share paths lose the prefix; verbatim-only names keep their meaning.
     #[test]
-    fn prepares_java_program_names() {
+    fn simplifies_verbatim_paths() {
         for (input, expected) in [
             (
                 r"\\?\C:\Program Files\JDK\bin\java.exe",
@@ -262,7 +242,7 @@ mod tests {
             ),
             (r"\\?\C:\jdk\bin\java.exe.", r"\\?\C:\jdk\bin\java.exe."),
         ] {
-            assert_eq!(java_launch_path(Path::new(input)).as_os_str(), expected);
+            assert_eq!(simplify_verbatim_path(input.into()).as_os_str(), expected);
         }
     }
 

@@ -94,7 +94,11 @@ pub fn run() -> i32 {
     if let Some(raw) = &jvm_options {
         log!("JVM Options: {}", raw.display());
     }
-    let Some(options) = JavaOptions::new(workdir, &self_path, jvm_options) else {
+    let jar_path = cfg_select! {
+        windows => &win32::simplify_verbatim_path(self_path.clone()),
+        unix => &self_path,
+    };
+    let Some(options) = JavaOptions::new(workdir, jar_path, jvm_options) else {
         ui::show_error(messages::current().invalid_jvm_options);
         return 1;
     };

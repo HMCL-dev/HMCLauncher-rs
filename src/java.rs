@@ -257,12 +257,12 @@ fn path_name_is(path: &Path, name: &str) -> bool {
 }
 
 /// Look for release metadata in the runtime home or its enclosing legacy JDK.
-fn read_release(home: &Path) -> Option<String> {
-    std::fs::read_to_string(home.join("release"))
+fn read_release(home: &Path) -> Option<Vec<u8>> {
+    std::fs::read(home.join("release"))
         .ok()
         .or_else(|| {
             if path_name_is(home, "jre") {
-                std::fs::read_to_string(home.parent()?.join("release")).ok()
+                std::fs::read(home.parent()?.join("release")).ok()
             } else {
                 None
             }
@@ -270,11 +270,14 @@ fn read_release(home: &Path) -> Option<String> {
 }
 
 /// Keep known fields even when other release metadata is absent or malformed.
-fn parse_release(release: &str) -> (JavaVersion, Option<Arch>) {
-    let release = release.strip_prefix('\u{feff}').unwrap_or(release);
+fn parse_release(release: &[u8]) -> (JavaVersion, Option<Arch>) {
+    let release = release.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(release);
     let mut version = JavaVersion::default();
     let mut arch = None;
-    for line in release.lines() {
+    for line in release.split(|&byte| byte == b'\n') {
+        let Ok(line) = std::str::from_utf8(line) else {
+            continue;
+        };
         if let Some((key, value)) = line.split_once('=') {
             let value = value.trim();
             let value = value
@@ -390,15 +393,15 @@ mod tests {
             ("1.8.0_402-b06", "8.0.402.0"),
         ] {
             let release = format!("\u{feff}JAVA_VERSION=\"{text}\"\nOS_ARCH=\"amd64\"\n");
-            let (version, arch) = parse_release(&release);
+            let (version, arch) = parse_release(release.as_bytes());
             assert_eq!(version.to_string(), expected);
             assert_eq!(arch, Some(Arch::X86_64));
         }
-        let (version, arch) = parse_release("JAVA_VERSION=\"17.0.bad\"\nOS_ARCH=\"aarch64\"");
+        let (version, arch) = parse_release(b"JAVA_VERSION=\"17.0.bad\"\nOS_ARCH=\"aarch64\"");
         assert_eq!(version, JavaVersion::default());
         assert_eq!(arch, Some(Arch::ARM64));
         assert_eq!(
-            parse_release("\u{feff}OS_ARCH=\"AArch32\"").1,
+            parse_release(b"\xEF\xBB\xBFOS_ARCH=\"AArch32\"").1,
             Some(Arch::ARM32)
         );
     }

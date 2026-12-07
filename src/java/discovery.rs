@@ -395,11 +395,9 @@ mod tests {
             Arch::X86_64 => "x86_64",
             arch => arch.display_name(),
         };
-        fs::write(
-            home.join("release"),
-            format!("JAVA_VERSION=\"21.0.7\"\nOS_ARCH=\"{arch}\"\n"),
-        )
-        .unwrap();
+        let mut release = b"JAVA_VERSION=\"21.0.7\"\r\nIMPLEMENTOR=\"Caf\xe9\"\r\n".to_vec();
+        release.extend_from_slice(format!("OS_ARCH=\"{arch}\"\r\n").as_bytes());
+        fs::write(home.join("release"), release).unwrap();
         symlink(&java, shim.join("java")).unwrap();
         fs::write(blocked.join("java"), b"").unwrap();
         fs::set_permissions(blocked.join("java"), fs::Permissions::from_mode(0o600)).unwrap();
